@@ -1,7 +1,7 @@
 # Stage 1: Build Svelte 5 static assets
 FROM node:22-alpine AS frontend
 WORKDIR /app/web
-RUN corepack enable
+RUN corepack enable && corepack prepare pnpm@12.28.0 --activate
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /homedocs ./cmd/homedocs
 
 # Stage 3: Minimal runtime image with TLS roots & timezones
 FROM alpine:3.21
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk add --no-cache ca-certificates tzdata su-exec \
   && addgroup -S -g 1000 homedocs \
   && adduser -S -u 1000 -G homedocs homedocs \
   && mkdir -p /data \
@@ -28,11 +28,10 @@ RUN apk add --no-cache ca-certificates tzdata \
 
 COPY --from=backend /homedocs /usr/local/bin/homedocs
 
-USER homedocs
 WORKDIR /data
 VOLUME ["/data"]
 ENV HOMEDOCS_ADDR=:8080 \
     HOMEDOCS_DATA_DIR=/data
 
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/homedocs"]
+ENTRYPOINT ["sh", "-c", "mkdir -p \"${HOMEDOCS_DATA_DIR:-/data}\" && chown -R homedocs:homedocs \"${HOMEDOCS_DATA_DIR:-/data}\" && exec su-exec homedocs:homedocs /usr/local/bin/homedocs"]
