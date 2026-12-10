@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /homedocs ./cmd/homedocs
 
 # Stage 3: Minimal runtime image with TLS roots & timezones
 FROM alpine:3.21
-RUN apk add --no-cache ca-certificates tzdata su-exec \
+RUN apk add --no-cache ca-certificates tzdata su-exec sqlite \
   && addgroup -S -g 1000 homedocs \
   && adduser -S -u 1000 -G homedocs homedocs \
   && mkdir -p /data \

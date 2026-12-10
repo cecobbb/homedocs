@@ -1,0 +1,97 @@
+name: Backup SQLite Database
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sqlite-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Encrypted SQLite Backup
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate configuration & resolve Fly app
+        id: meta
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          FLY_TOKEN: ${{ secrets.FLY_BACKUP_TOKEN || secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -z "$BACKUP_ENCRYPTION_KEY" ]; then
+            echo "::error::BACKUP_ENCRYPTION_KEY secret is not set. Refusing to create an unencrypted backup."
+            exit 1
+          fi
+          if [ -z "$FLY_TOKEN" ]; then
+            echo "::error::Neither FLY_BACKUP_TOKEN nor FLY_API_TOKEN secret is set."
+            exit 1
+          fi
+
+          APP_NAME="$(sed -n "s/^app[[:space:]]*=[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" fly.toml | head -n 1)"
+          if [ -z "$APP_NAME" ]; then
+            echo "::error::Could not determine app name from fly.toml"
+            exit 1
+          fi
+
+          echo "app=$APP_NAME" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y-%m-%d-%H%M)" >> "$GITHUB_OUTPUT"
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Wake Fly Machine
+        env:
+          FLY_APP: ${{ steps.meta.outputs.app }}
+        run: |
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 3 "https://${FLY_APP}.fly.dev/api/v1/health"
+
+      - name: Create atomic SQLite snapshot & download
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_BACKUP_TOKEN || secrets.FLY_API_TOKEN }}
+          FLY_APP: ${{ steps.meta.outputs.app }}
+        run: |
+          flyctl ssh console -a "$FLY_APP" -C "sh -c 'rm -f /tmp/homedocs-backup.db && sqlite3 /data/homedocs.db \".backup /tmp/homedocs-backup.db\"'"
+          flyctl ssh sftp get /tmp/homedocs-backup.db homedocs-backup.db -a "$FLY_APP"
+
+      - name: Clean up remote temp snapshot
+        if: always() && steps.meta.outputs.app != ''
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_BACKUP_TOKEN || secrets.FLY_API_TOKEN }}
+          FLY_APP: ${{ steps.meta.outputs.app }}
+        run: |
+          flyctl ssh console -a "$FLY_APP" -C "rm -f /tmp/homedocs-backup.db" || true
+
+      - name: Verify integrity, compress, and encrypt
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          BACKUP_DATE: ${{ steps.meta.outputs.date }}
+        run: |
+          if ! command -v sqlite3 >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y sqlite3
+          fi
+
+          INTEGRITY="$(sqlite3 homedocs-backup.db "PRAGMA integrity_check;")"
+          if [ "$INTEGRITY" != "ok" ]; then
+            echo "::error::SQLite integrity check failed: $INTEGRITY"
+            rm -f homedocs-backup.db
+            exit 1
+          fi
+
+          ARCHIVE="homedocs-backup-${BACKUP_DATE}.db.gz.enc"
+          gzip -c homedocs-backup.db | openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass env:BACKUP_ENCRYPTION_KEY -out "$ARCHIVE"
+          rm -f homedocs-backup.db
+          ls -lh "$ARCHIVE"
+
+      - name: Upload encrypted backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: homedocs-sqlite-backup-${{ steps.meta.outputs.date }}
+          path: homedocs-backup-*.db.gz.enc
+          retention-days: 90
+          if-no-files-found: error
