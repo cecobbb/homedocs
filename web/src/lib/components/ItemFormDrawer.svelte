@@ -1,10 +1,23 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { FileText, Paperclip, ShieldCheck, Upload, X } from '@lucide/svelte';
+  import {
+    Camera,
+    ChevronDown,
+    FileText,
+    Paperclip,
+    ScanText,
+    ShieldCheck,
+    Sparkles,
+    Upload,
+    X,
+  } from '@lucide/svelte';
   import { api, ApiError } from '../api';
   import { addMonthsCalendar, formatBytes, todayISO } from '../dates';
+  import { OCR_LANGUAGES, scanImageFile } from '../ocr';
+  import type { ParsedScanResult } from '../ocrParser';
   import { app } from '../stores.svelte';
   import type { Attachment, Item, ItemPayload, ItemType } from '../types';
+  import CameraCaptureModal from './CameraCaptureModal.svelte';
 
   interface Props {
     open: boolean;
@@ -19,6 +32,35 @@
 
   let dialogEl: HTMLDialogElement | undefined = $state();
   let pressedOutside = false;
+
+  // Disclosure sections
+  let detailsOpen = $state(false);
+  let optionsOpen = $state(false);
+
+  // Camera & Offline OCR state
+  let cameraModalOpen = $state(false);
+  let nativeCameraInputEl: HTMLInputElement | undefined = $state();
+  let scanFileInputEl: HTMLInputElement | undefined = $state();
+  let ocrLang = $state('eng');
+  let scanning = $state(false);
+  let scanStatus = $state('');
+  let scanProgress = $state(0);
+  let scanAbort: AbortController | null = null;
+  let scanSummary = $state<{ filledFields: string[]; confidence: number; rawText: string } | null>(
+    null,
+  );
+  let scanError = $state('');
+
+  if (typeof window !== 'undefined') {
+    try {
+      const savedLang = localStorage.getItem('homedocs_ocr_lang');
+      if (savedLang && OCR_LANGUAGES.some((l) => l.code === savedLang)) {
+        ocrLang = savedLang;
+      }
+    } catch {
+      // ignore storage failure
+    }
+  }
 
   // Form fields
   let type = $state<ItemType>('document');
@@ -61,6 +103,27 @@
     app.tags.filter((t) => !selectedTags.includes(t.name.toLowerCase())).slice(0, 8),
   );
 
+  const detailsFilledCount = $derived.by(() => {
+    if (type === 'document') {
+      return [issuer.trim(), docNumber.trim(), issuedAt.trim(), renewalUrl.trim()].filter(Boolean)
+        .length;
+    }
+    return [
+      purchasedAt.trim(),
+      String(warrantyMonths ?? '').trim(),
+      brand.trim(),
+      serialNumber.trim(),
+      vendor.trim(),
+      String(priceInput ?? '').trim(),
+    ].filter(Boolean).length;
+  });
+
+  const optionsFilledCount = $derived.by(() => {
+    return [warningDaysInput.trim(), selectedTags.length > 0 ? 'tags' : '', notes.trim()].filter(
+      Boolean,
+    ).length;
+  });
+
   $effect(() => {
     const el = dialogEl;
     if (!el) return;
@@ -68,11 +131,172 @@
       untrack(() => resetFromProps());
       el.showModal();
     } else if (!open && el.open) {
+      untrack(() => cancelScan());
+      cameraModalOpen = false;
       el.close();
     }
   });
 
+  function setOcrLang(lang: string) {
+    ocrLang = lang;
+    try {
+      localStorage.setItem('homedocs_ocr_lang', lang);
+    } catch {
+      // ignore storage failure
+    }
+  }
+
+  function cancelScan() {
+    if (scanAbort) {
+      scanAbort.abort();
+      scanAbort = null;
+    }
+    scanning = false;
+    scanStatus = '';
+    scanProgress = 0;
+  }
+
+  function triggerTakePhoto() {
+    if (typeof window === 'undefined') return;
+    const isCoarse = window.matchMedia('(pointer: coarse)').matches;
+    const hasWebcam = Boolean(navigator.mediaDevices?.getUserMedia);
+    if (isCoarse || !hasWebcam) {
+      nativeCameraInputEl?.click();
+    } else {
+      cameraModalOpen = true;
+    }
+  }
+
+  function applyParsedFields(parsed: ParsedScanResult): string[] {
+    const applied: string[] = [];
+    const overwriteEmptyOnly = mode === 'edit';
+
+    if (mode === 'create' && parsed.suggestedType && !title.trim()) {
+      type = parsed.suggestedType;
+    }
+
+    if (parsed.title && (!overwriteEmptyOnly || !title.trim())) {
+      title = parsed.title;
+      applied.push('Title');
+    }
+    if (parsed.expiresAt && (!overwriteEmptyOnly || !expiresAt)) {
+      expiresAt = parsed.expiresAt;
+      applied.push('Expiration Date');
+    }
+    if (parsed.issuer && (!overwriteEmptyOnly || !issuer.trim())) {
+      issuer = parsed.issuer;
+      applied.push('Issuer');
+    }
+    if (parsed.docNumber && (!overwriteEmptyOnly || !docNumber.trim())) {
+      docNumber = parsed.docNumber;
+      applied.push('Document #');
+    }
+    if (parsed.issuedAt && (!overwriteEmptyOnly || !issuedAt)) {
+      issuedAt = parsed.issuedAt;
+      applied.push('Issue Date');
+    }
+    if (parsed.renewalUrl && (!overwriteEmptyOnly || !renewalUrl.trim())) {
+      renewalUrl = parsed.renewalUrl;
+      applied.push('Renewal URL');
+    }
+    if (parsed.purchasedAt && (!overwriteEmptyOnly || !purchasedAt)) {
+      purchasedAt = parsed.purchasedAt;
+      applied.push('Purchase Date');
+    }
+    if (parsed.warrantyMonths && (!overwriteEmptyOnly || !String(warrantyMonths ?? '').trim())) {
+      warrantyMonths = String(parsed.warrantyMonths);
+      applied.push('Warranty Duration');
+    }
+    if (parsed.brand && (!overwriteEmptyOnly || !brand.trim())) {
+      brand = parsed.brand;
+      applied.push('Brand');
+    }
+    if (parsed.serialNumber && (!overwriteEmptyOnly || !serialNumber.trim())) {
+      serialNumber = parsed.serialNumber;
+      applied.push('Serial #');
+    }
+    if (parsed.vendor && (!overwriteEmptyOnly || !vendor.trim())) {
+      vendor = parsed.vendor;
+      applied.push('Store / Vendor');
+    }
+    if (parsed.price && (!overwriteEmptyOnly || !String(priceInput ?? '').trim())) {
+      priceInput = parsed.price;
+      applied.push('Price');
+    }
+    if (parsed.currency && (!overwriteEmptyOnly || !currency.trim() || currency === 'USD')) {
+      currency = parsed.currency;
+    }
+
+    const detailKeys = [
+      'Issuer',
+      'Document #',
+      'Issue Date',
+      'Renewal URL',
+      'Purchase Date',
+      'Warranty Duration',
+      'Brand',
+      'Serial #',
+      'Store / Vendor',
+      'Price',
+    ];
+    if (applied.some((f) => detailKeys.includes(f))) {
+      detailsOpen = true;
+    }
+
+    return applied;
+  }
+
+  async function processScannedFile(file: File) {
+    // Always attach the original photo first so nothing is lost if OCR fails or is cancelled
+    await handleFilesChosen([file]);
+
+    cancelScan();
+    scanError = '';
+    scanSummary = null;
+    scanning = true;
+    scanStatus = 'Preparing image...';
+    scanProgress = 0.05;
+
+    const controller = new AbortController();
+    scanAbort = controller;
+
+    try {
+      const { parsed, confidence } = await scanImageFile(
+        file,
+        ocrLang,
+        (info) => {
+          scanStatus = info.status;
+          scanProgress = info.progress;
+        },
+        controller.signal,
+      );
+
+      if (controller.signal.aborted) return;
+
+      const applied = applyParsedFields(parsed);
+      scanSummary = {
+        filledFields: applied,
+        confidence,
+        rawText: parsed.rawText,
+      };
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+      scanError = err instanceof Error ? err.message : 'Could not scan image text.';
+    } finally {
+      if (scanAbort === controller) {
+        scanAbort = null;
+        scanning = false;
+      }
+    }
+  }
+
   function resetFromProps() {
+    cancelScan();
+    cameraModalOpen = false;
+    scanSummary = null;
+    scanError = '';
     errorMsg = '';
     queuedFiles = [];
     tagDraft = '';
@@ -91,12 +315,14 @@
       brand = '';
       serialNumber = '';
       vendor = '';
-      purchasedAt = initialType === 'warranty' ? todayISO() : '';
+      purchasedAt = '';
       warrantyMonths = '';
       priceInput = '';
       currency = app.settings.defaultCurrency || 'USD';
       selectedTags = [];
       existingAttachments = [];
+      detailsOpen = false;
+      optionsOpen = false;
       return;
     }
 
@@ -124,6 +350,8 @@
           : '';
       priceInput = '';
       existingAttachments = [];
+      detailsOpen = false;
+      optionsOpen = false;
     } else {
       issuedAt = item.issuedAt ?? '';
       purchasedAt = item.purchasedAt ?? '';
@@ -134,6 +362,23 @@
           ? (item.purchasePriceCents / 100).toFixed(2)
           : '';
       existingAttachments = [...(item.attachments ?? [])];
+
+      const hasDetails =
+        item.type === 'document'
+          ? Boolean(issuer.trim() || docNumber.trim() || issuedAt.trim() || renewalUrl.trim())
+          : Boolean(
+              purchasedAt.trim() ||
+                String(warrantyMonths ?? '').trim() ||
+                brand.trim() ||
+                serialNumber.trim() ||
+                vendor.trim() ||
+                String(priceInput ?? '').trim(),
+            );
+      const hasOptions = Boolean(
+        warningDaysInput.trim() || selectedTags.length > 0 || notes.trim(),
+      );
+      detailsOpen = hasDetails;
+      optionsOpen = hasOptions;
     }
   }
 
@@ -170,15 +415,19 @@
   }
 
   function handleTagKeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter' || e.key === ',') {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (e.isComposing || e.keyCode === 229) return;
+      addTag(tagDraft);
+    } else if (e.key === ',' && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       addTag(tagDraft);
     }
   }
 
-  async function handleFilesChosen(fileList: FileList | null) {
+  async function handleFilesChosen(fileList: FileList | File[] | null) {
     if (!fileList || fileList.length === 0) return;
-    const files = Array.from(fileList);
+    const files = Array.isArray(fileList) ? fileList : Array.from(fileList);
 
     if (mode === 'edit' && item) {
       uploading = true;
@@ -233,6 +482,7 @@
     if (type === 'warranty' && priceStr !== '') {
       const parsedPrice = Number.parseFloat(priceStr);
       if (Number.isNaN(parsedPrice) || parsedPrice < 0) {
+        detailsOpen = true;
         errorMsg = 'Purchase price must be a valid positive number.';
         return;
       }
@@ -311,12 +561,12 @@
   }
 
   function handlePointerDown(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
+    if (!dialogEl || cameraModalOpen || 'closedBy' in HTMLDialogElement.prototype) return;
     pressedOutside = isOutside(e, dialogEl);
   }
 
   function handlePointerUp(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
+    if (!dialogEl || cameraModalOpen || 'closedBy' in HTMLDialogElement.prototype) return;
     if (pressedOutside && isOutside(e, dialogEl) && !saving) {
       dialogEl.close();
     }
@@ -324,6 +574,8 @@
   }
 
   function handleClose() {
+    cancelScan();
+    cameraModalOpen = false;
     if (dialogEl) dialogEl.returnValue = '';
     if (open) onClose();
   }
@@ -338,17 +590,20 @@
   bind:this={dialogEl}
   aria-labelledby="item-form-title"
   closedby={saving ? 'none' : 'any'}
+  oncancel={(e) => {
+    if (saving) e.preventDefault();
+  }}
   onclose={handleClose}
   onpointerdown={handlePointerDown}
   onpointerup={handlePointerUp}
-  class="my-0 mr-0 ml-auto h-dvh max-h-dvh w-full max-w-xl border-l border-zinc-200 bg-white p-0 text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+  class="my-0 mr-0 ml-auto h-dvh max-h-dvh w-full max-w-xl border-l border-slate-200 bg-white p-0 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
 >
-  <form onsubmit={handleSubmit} class="flex h-full flex-col">
-    <header class="flex items-center justify-between border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
+  <form method="POST" onsubmit={handleSubmit} class="flex h-full flex-col">
+    <header class="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
       <div>
         <h1 id="item-form-title" class="text-base font-semibold tracking-tight">{heading}</h1>
         {#if mode === 'renew' && item}
-          <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+          <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             Archiving "{item.title}" and creating its renewed record.
           </p>
         {/if}
@@ -357,13 +612,13 @@
         type="button"
         onclick={() => dialogEl?.close()}
         aria-label="Close form"
-        class="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+        class="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
       >
         <X class="h-4 w-4" />
       </button>
     </header>
 
-    <div class="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+    <div class="flex-1 space-y-4 overflow-y-auto px-5 py-5">
       {#if errorMsg}
         <div
           role="alert"
@@ -373,18 +628,177 @@
         </div>
       {/if}
 
+      <!-- Quick Camera & Offline OCR Scan Bar -->
+      <div class="rounded-xl border border-blue-200/80 bg-blue-50/50 p-3 dark:border-blue-900/60 dark:bg-blue-950/25">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={scanning || saving}
+              onclick={triggerTakePhoto}
+              class="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white shadow-xs shadow-blue-600/20 hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-500"
+            >
+              <Camera class="h-3.5 w-3.5" />
+              <span>Take Photo</span>
+            </button>
+            <button
+              type="button"
+              disabled={scanning || saving}
+              onclick={() => scanFileInputEl?.click()}
+              class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <ScanText class="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Scan Image</span>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <label for="ocr-lang-select" class="sr-only">OCR language</label>
+            <select
+              id="ocr-lang-select"
+              aria-label="OCR language"
+              disabled={scanning}
+              value={ocrLang}
+              onchange={(e) => setOcrLang((e.currentTarget as HTMLSelectElement).value)}
+              class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              {#each OCR_LANGUAGES as lang (lang.code)}
+                <option value={lang.code}>{lang.label}</option>
+              {/each}
+            </select>
+          </div>
+        </div>
+
+        <input
+          bind:this={nativeCameraInputEl}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          class="sr-only"
+          tabindex="-1"
+          aria-hidden="true"
+          onchange={(e) => {
+            const input = e.currentTarget as HTMLInputElement;
+            const file = input.files?.[0];
+            input.value = '';
+            if (file) void processScannedFile(file);
+          }}
+        />
+        <input
+          bind:this={scanFileInputEl}
+          type="file"
+          accept="image/*"
+          class="sr-only"
+          tabindex="-1"
+          aria-hidden="true"
+          onchange={(e) => {
+            const input = e.currentTarget as HTMLInputElement;
+            const file = input.files?.[0];
+            input.value = '';
+            if (file) void processScannedFile(file);
+          }}
+        />
+
+        {#if scanning}
+          <div class="mt-2.5 space-y-1.5 border-t border-blue-200/70 pt-2.5 dark:border-blue-900/50">
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="font-medium text-blue-900 dark:text-blue-200">{scanStatus}</span>
+              <div class="flex items-center gap-2">
+                <span class="font-mono-code text-[11px] text-blue-700 dark:text-blue-300">
+                  {Math.round(scanProgress * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onclick={cancelScan}
+                  class="rounded px-1.5 py-0.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100/70 dark:text-rose-300 dark:hover:bg-rose-950/60"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+            <progress
+              value={Math.round(scanProgress * 100)}
+              max="100"
+              aria-label="OCR scan progress"
+              class="h-1.5 w-full overflow-hidden rounded-full accent-blue-600"
+            ></progress>
+          </div>
+        {:else if scanError}
+          <div
+            role="alert"
+            class="mt-2.5 flex items-center justify-between gap-2 border-t border-blue-200/70 pt-2 text-xs text-rose-700 dark:border-blue-900/50 dark:text-rose-300"
+          >
+            <span>{scanError}</span>
+            <button
+              type="button"
+              onclick={() => (scanError = '')}
+              aria-label="Dismiss scan error"
+              class="rounded p-0.5 hover:bg-rose-100/60 dark:hover:bg-rose-950/60"
+            >
+              <X class="h-3.5 w-3.5" />
+            </button>
+          </div>
+        {:else if scanSummary}
+          <div class="mt-2.5 border-t border-blue-200/70 pt-2.5 text-xs dark:border-blue-900/50">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-start gap-1.5 text-slate-700 dark:text-slate-200">
+                <Sparkles class="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div>
+                  {#if scanSummary.filledFields.length > 0}
+                    <span class="font-medium">Auto-filled:</span>
+                    <span> {scanSummary.filledFields.join(', ')}</span>
+                    <span class="text-slate-500 dark:text-slate-400">
+                      ({scanSummary.confidence}% confidence — please review)
+                    </span>
+                  {:else}
+                    <span>
+                      Photo attached, but no structured fields were detected ({scanSummary.confidence}% confidence).
+                    </span>
+                  {/if}
+                </div>
+              </div>
+              <button
+                type="button"
+                onclick={() => (scanSummary = null)}
+                aria-label="Dismiss scan summary"
+                class="rounded p-0.5 text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-slate-800"
+              >
+                <X class="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {#if scanSummary.rawText.trim()}
+              <details class="mt-1.5">
+                <summary class="cursor-pointer text-[11px] font-medium text-blue-700 hover:underline dark:text-blue-300">
+                  View extracted OCR text
+                </summary>
+                <pre class="mt-1.5 max-h-28 overflow-auto rounded-lg border border-slate-200 bg-white p-2 font-mono-code text-[11px] whitespace-pre-wrap text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">{scanSummary.rawText.trim()}</pre>
+              </details>
+            {/if}
+          </div>
+        {:else}
+          <p class="mt-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+            Snap or pick a photo to attach it and auto-fill dates &amp; fields locally in your browser.
+          </p>
+        {/if}
+      </div>
+
       <!-- Segmented Type Switcher -->
       <div>
-        <span class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">Item Type</span>
-        <div class="mt-1.5 grid grid-cols-2 gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+        <span id="item-type-label" class="block text-xs font-medium text-slate-700 dark:text-slate-300">Item Type</span>
+        <div
+          role="group"
+          aria-labelledby="item-type-label"
+          class="mt-1.5 grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-slate-950"
+        >
           <button
             type="button"
             disabled={mode === 'renew'}
+            aria-pressed={type === 'document'}
             onclick={() => (type = 'document')}
             class="flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors {type ===
             'document'
-              ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100'
-              : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'}"
+              ? 'bg-white text-blue-700 shadow-xs dark:bg-slate-800 dark:text-blue-300'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'}"
           >
             <FileText class="h-4 w-4" />
             <span>Document</span>
@@ -392,14 +806,12 @@
           <button
             type="button"
             disabled={mode === 'renew'}
-            onclick={() => {
-              type = 'warranty';
-              if (!purchasedAt && mode === 'create') purchasedAt = todayISO();
-            }}
+            aria-pressed={type === 'warranty'}
+            onclick={() => (type = 'warranty')}
             class="flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors {type ===
             'warranty'
-              ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100'
-              : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'}"
+              ? 'bg-white text-blue-700 shadow-xs dark:bg-slate-800 dark:text-blue-300'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'}"
           >
             <ShieldCheck class="h-4 w-4" />
             <span>Warranty</span>
@@ -407,10 +819,10 @@
         </div>
       </div>
 
-      <!-- Title & Category -->
+      <!-- Essentials: Title, Expiration Date, Category -->
       <div class="grid gap-4 sm:grid-cols-2">
         <div class="sm:col-span-2">
-          <label for="item-title" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+          <label for="item-title" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
             Title <span class="text-rose-500" aria-hidden="true">*</span>
           </label>
           <input
@@ -421,17 +833,31 @@
             autofocus
             bind:value={title}
             placeholder={type === 'document' ? 'e.g. Passport, Car Insurance' : 'e.g. MacBook Pro 14", Bosch Washer'}
-            class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+            class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           />
         </div>
 
         <div>
-          <label for="item-category" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">Category</label>
+          <label for="item-expires" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+            Expiration Date
+          </label>
+          <input
+            id="item-expires"
+            name="expiresAt"
+            type="date"
+            bind:value={expiresAt}
+            class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+          />
+          <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Blank = Lifetime / No Expiry</p>
+        </div>
+
+        <div>
+          <label for="item-category" class="block text-xs font-medium text-slate-700 dark:text-slate-300">Category</label>
           <select
             id="item-category"
             name="categoryId"
             bind:value={categoryId}
-            class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+            class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           >
             <option value="">Uncategorized</option>
             {#each filteredCategories as cat (cat.id)}
@@ -440,289 +866,40 @@
           </select>
         </div>
 
-        <div>
-          <label for="item-expires" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-            Expiration Date
-          </label>
-          <input
-            id="item-expires"
-            name="expiresAt"
-            type="date"
-            bind:value={expiresAt}
-            class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-          />
-          <p class="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">Leave blank for Lifetime / No Expiry</p>
-        </div>
-      </div>
-
-      <!-- Type-specific section -->
-      {#if type === 'document'}
-        <div class="grid gap-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-900/40 sm:grid-cols-2">
-          <div>
-            <label for="doc-issuer" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              Issuer / Provider
-            </label>
-            <input
-              id="doc-issuer"
-              name="issuer"
-              type="text"
-              bind:value={issuer}
-              placeholder="e.g. Ministry of Interior"
-              class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-            />
-          </div>
-          <div>
-            <label for="doc-number" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              Document / Policy #
-            </label>
-            <input
-              id="doc-number"
-              name="docNumber"
-              type="text"
-              bind:value={docNumber}
-              placeholder="Optional reference number"
-              class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm font-mono-code dark:border-zinc-700 dark:bg-zinc-900"
-            />
-          </div>
-          <div>
-            <label for="doc-issued" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              Issue Date
-            </label>
-            <input
-              id="doc-issued"
-              name="issuedAt"
-              type="date"
-              bind:value={issuedAt}
-              class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-            />
-          </div>
-          <div>
-            <label for="doc-renewal-url" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              Renewal URL
-            </label>
-            <input
-              id="doc-renewal-url"
-              name="renewalUrl"
-              type="url"
-              bind:value={renewalUrl}
-              placeholder="https://..."
-              class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-            />
-          </div>
-        </div>
-      {:else}
-        <div class="space-y-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-900/40">
-          <!-- Warranty Duration Calculator -->
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label for="war-purchased" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Purchase Date
-              </label>
-              <input
-                id="war-purchased"
-                name="purchasedAt"
-                type="date"
-                bind:value={purchasedAt}
-                onchange={handlePurchaseOrMonthsChange}
-                class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-              />
-            </div>
-
-            <div>
-              <label for="war-months" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Warranty Duration (months)
-              </label>
-              <input
-                id="war-months"
-                name="warrantyMonths"
-                type="number"
-                min="0"
-                max="600"
-                bind:value={warrantyMonths}
-                oninput={handlePurchaseOrMonthsChange}
-                placeholder="e.g. 24"
-                class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-              />
-            </div>
-
-            <div class="sm:col-span-2">
-              <span class="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                Warranty Calculator — auto-fills Expiration Date
-              </span>
-              <div class="mt-1.5 flex flex-wrap gap-1.5">
-                {#each [
-                  { label: '6 mo', m: 6 },
-                  { label: '1 yr', m: 12 },
-                  { label: '2 yr', m: 24 },
-                  { label: '3 yr', m: 36 },
-                  { label: '5 yr', m: 60 },
-                ] as preset (preset.m)}
-                  <button
-                    type="button"
-                    onclick={() => applyWarrantyDuration(preset.m)}
-                    class="rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 {Number(
-                      warrantyMonths,
-                    ) === preset.m
-                      ? 'ring-2 ring-zinc-900 dark:ring-zinc-100'
-                      : ''}"
-                  >
-                    +{preset.label}
-                  </button>
-                {/each}
-              </div>
-            </div>
-          </div>
-
-          <div class="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label for="war-brand" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Brand / Model
-              </label>
-              <input
-                id="war-brand"
-                name="brand"
-                type="text"
-                bind:value={brand}
-                placeholder="e.g. Apple / M4 Pro"
-                class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-              />
-            </div>
-            <div>
-              <label for="war-serial" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Serial Number
-              </label>
-              <input
-                id="war-serial"
-                name="serialNumber"
-                type="text"
-                bind:value={serialNumber}
-                placeholder="Serial / IMEI"
-                class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm font-mono-code dark:border-zinc-700 dark:bg-zinc-900"
-              />
-            </div>
-            <div>
-              <label for="war-vendor" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Store / Vendor
-              </label>
-              <input
-                id="war-vendor"
-                name="vendor"
-                type="text"
-                bind:value={vendor}
-                placeholder="e.g. Amazon, Best Buy"
-                class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-              />
-            </div>
-            <div class="grid grid-cols-3 gap-2">
-              <div class="col-span-2">
-                <label for="war-price" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  Price
-                </label>
-                <input
-                  id="war-price"
-                  name="price"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  bind:value={priceInput}
-                  placeholder="0.00"
-                  class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-                />
-              </div>
-              <div>
-                <label for="war-currency" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  Curr.
-                </label>
-                <input
-                  id="war-currency"
-                  name="currency"
-                  type="text"
-                  maxlength="5"
-                  bind:value={currency}
-                  class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-sm uppercase dark:border-zinc-700 dark:bg-zinc-900"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      {/if}
-
-      <!-- Custom Warning Lead Days Override -->
-      <div>
-        <label for="item-warning-days" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-          Warning Lead Days Override (optional)
-        </label>
-        <input
-          id="item-warning-days"
-          name="warningDays"
-          type="text"
-          bind:value={warningDaysInput}
-          aria-describedby="warning-days-help"
-          placeholder={`Default: ${app.settings.defaultWarningDays.join(', ')}`}
-          class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-        />
-        <p id="warning-days-help" class="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-          Comma-separated days before expiry (e.g. <code class="font-mono-code">90, 30, 7</code> for passports). Blank uses global defaults ({app.settings.defaultWarningDays.join(', ')}d).
-        </p>
-      </div>
-
-      <!-- Tags -->
-      <div>
-        <label for="item-tags-input" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">Tags</label>
-        <div class="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-2 dark:border-zinc-700 dark:bg-zinc-900">
-          {#each selectedTags as t (t)}
-            <span class="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
-              #{t}
-              <button
-                type="button"
-                onclick={() => removeTag(t)}
-                aria-label={`Remove tag ${t}`}
-                class="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-100"
-              >
-                ×
-              </button>
+        {#if type === 'warranty'}
+          <div class="sm:col-span-2">
+            <span class="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Quick Warranty Term (from purchase date or today)
             </span>
-          {/each}
-          <input
-            id="item-tags-input"
-            type="text"
-            bind:value={tagDraft}
-            onkeydown={handleTagKeydown}
-            placeholder="Type tag & press Enter..."
-            class="min-w-32 flex-1 bg-transparent text-sm outline-none placeholder:text-zinc-400"
-          />
-        </div>
-        {#if suggestedTags.length > 0}
-          <div class="mt-1.5 flex flex-wrap gap-1">
-            {#each suggestedTags as st (st.id)}
-              <button
-                type="button"
-                onclick={() => addTag(st.name)}
-                class="rounded border border-zinc-200 px-1.5 py-0.5 text-[11px] text-zinc-600 hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800"
-              >
-                + #{st.name}
-              </button>
-            {/each}
+            <div class="mt-1.5 flex flex-wrap gap-1.5">
+              {#each [
+                { label: '6 mo', m: 6 },
+                { label: '1 yr', m: 12 },
+                { label: '2 yr', m: 24 },
+                { label: '3 yr', m: 36 },
+                { label: '5 yr', m: 60 },
+              ] as preset (preset.m)}
+                <button
+                  type="button"
+                  aria-pressed={Number(warrantyMonths) === preset.m}
+                  onclick={() => applyWarrantyDuration(preset.m)}
+                  class="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 {Number(
+                    warrantyMonths,
+                  ) === preset.m
+                    ? 'ring-2 ring-blue-600 dark:ring-blue-400'
+                    : ''}"
+                >
+                  +{preset.label}
+                </button>
+              {/each}
+            </div>
           </div>
         {/if}
       </div>
 
-      <!-- Notes -->
+      <!-- Attachments Dropzone (kept compact on first screen) -->
       <div>
-        <label for="item-notes" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">Notes</label>
-        <textarea
-          id="item-notes"
-          name="notes"
-          rows="3"
-          bind:value={notes}
-          placeholder="Coverage details, claim instructions, storage location..."
-          class="mt-1.5 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-        ></textarea>
-      </div>
-
-      <!-- Attachments Dropzone -->
-      <div>
-        <span class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+        <span class="block text-xs font-medium text-slate-700 dark:text-slate-300">
           Attachments (PDFs, Receipts, Scans)
         </span>
         <label
@@ -737,17 +914,19 @@
             dragOver = false;
             handleFilesChosen(e.dataTransfer?.files ?? null);
           }}
-          class="mt-1.5 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 text-center transition-colors {dragOver
-            ? 'border-zinc-900 bg-zinc-100 dark:border-zinc-200 dark:bg-zinc-800'
-            : 'border-zinc-300 bg-zinc-50/70 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900/40 dark:hover:border-zinc-600'}"
+          class="mt-1.5 flex cursor-pointer items-center justify-center gap-3 rounded-xl border border-dashed px-4 py-3.5 text-left transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-blue-600 dark:has-[:focus-visible]:outline-blue-400 {dragOver
+            ? 'border-blue-600 bg-blue-50/70 dark:border-blue-400 dark:bg-blue-950/30'
+            : 'border-slate-300 bg-slate-50/70 hover:border-slate-400 dark:border-slate-700 dark:bg-slate-950/50 dark:hover:border-slate-600'}"
         >
-          <Upload class="h-5 w-5 text-zinc-400" />
-          <p class="mt-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-            {uploading ? 'Uploading...' : 'Drop files here or click to browse'}
-          </p>
-          <p class="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-            PDF, PNG, JPG, WebP, DOCX, XLSX (saved to Google Drive if connected)
-          </p>
+          <Upload class="h-4 w-4 shrink-0 text-slate-400" />
+          <div class="min-w-0">
+            <p class="text-xs font-medium text-slate-700 dark:text-slate-300">
+              {uploading ? 'Uploading...' : 'Drop files here or click to browse'}
+            </p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">
+              PDF, PNG, JPG, WebP, DOCX, XLSX
+            </p>
+          </div>
           <input
             id="item-file-input"
             type="file"
@@ -760,28 +939,28 @@
         {#if existingAttachments.length > 0 || queuedFiles.length > 0}
           <ul class="mt-2.5 space-y-1.5">
             {#each existingAttachments as att (att.id)}
-              <li class="flex items-center justify-between rounded-lg border border-zinc-200 px-3 py-2 text-xs dark:border-zinc-800">
+              <li class="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
                 <div class="flex min-w-0 items-center gap-2">
-                  <Paperclip class="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                  <Paperclip class="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
                   <span class="truncate font-medium">{att.fileName}</span>
-                  <span class="text-zinc-400">({formatBytes(att.sizeBytes)})</span>
+                  <span class="text-slate-500 dark:text-slate-400">({formatBytes(att.sizeBytes)})</span>
                 </div>
-                <span class="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
+                <span class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400">
                   {att.storageBackend === 'gdrive' ? 'Google Drive' : 'Local'}
                 </span>
               </li>
             {/each}
             {#each queuedFiles as qf, i (qf.name + i)}
-              <li class="flex items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900">
+              <li class="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/60">
                 <div class="flex min-w-0 items-center gap-2">
-                  <Paperclip class="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                  <Paperclip class="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
                   <span class="truncate font-medium">{qf.name}</span>
-                  <span class="text-zinc-400">({formatBytes(qf.size)})</span>
+                  <span class="text-slate-500 dark:text-slate-400">({formatBytes(qf.size)})</span>
                 </div>
                 <button
                   type="button"
                   onclick={() => removeQueuedFile(i)}
-                  class="text-zinc-400 hover:text-rose-600"
+                  class="text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
                   aria-label={`Remove ${qf.name}`}
                 >
                   Remove
@@ -791,21 +970,318 @@
           </ul>
         {/if}
       </div>
+
+      <!-- Dropdown 1: Type-specific details -->
+      <details
+        bind:open={detailsOpen}
+        class="form-disclosure rounded-xl border border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/50"
+      >
+        <summary class="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-xs font-medium text-slate-800 select-none hover:bg-slate-100/70 dark:text-slate-200 dark:hover:bg-slate-900/60">
+          <span class="flex items-center gap-2">
+            <ChevronDown class="form-disclosure-chevron h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
+            <span>{type === 'document' ? 'Document Details' : 'Warranty & Purchase Details'}</span>
+          </span>
+          {#if detailsFilledCount > 0}
+            <span class="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+              {detailsFilledCount} filled
+            </span>
+          {:else}
+            <span class="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+              {type === 'document' ? 'Issuer, #, issue date, URL' : 'Brand, serial, store, price'}
+            </span>
+          {/if}
+        </summary>
+
+        <div class="border-t border-slate-200/80 p-4 dark:border-slate-800">
+          {#if type === 'document'}
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label for="doc-issuer" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Issuer / Provider
+                </label>
+                <input
+                  id="doc-issuer"
+                  name="issuer"
+                  type="text"
+                  bind:value={issuer}
+                  placeholder="e.g. Ministry of Interior"
+                  class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label for="doc-number" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Document / Policy #
+                </label>
+                <input
+                  id="doc-number"
+                  name="docNumber"
+                  type="text"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  bind:value={docNumber}
+                  placeholder="Optional reference number"
+                  class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono-code dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label for="doc-issued" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Issue Date
+                </label>
+                <input
+                  id="doc-issued"
+                  name="issuedAt"
+                  type="date"
+                  bind:value={issuedAt}
+                  class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label for="doc-renewal-url" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Renewal URL
+                </label>
+                <input
+                  id="doc-renewal-url"
+                  name="renewalUrl"
+                  type="url"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  oninvalid={() => (detailsOpen = true)}
+                  bind:value={renewalUrl}
+                  placeholder="https://..."
+                  class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+            </div>
+          {:else}
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label for="war-purchased" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Purchase Date
+                </label>
+                <input
+                  id="war-purchased"
+                  name="purchasedAt"
+                  type="date"
+                  bind:value={purchasedAt}
+                  onchange={handlePurchaseOrMonthsChange}
+                  class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+
+              <div>
+                <label for="war-months" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Warranty Duration (months)
+                </label>
+                <input
+                  id="war-months"
+                  name="warrantyMonths"
+                  type="number"
+                  inputmode="numeric"
+                  min="0"
+                  max="600"
+                  oninvalid={() => (detailsOpen = true)}
+                  bind:value={warrantyMonths}
+                  oninput={handlePurchaseOrMonthsChange}
+                  placeholder="e.g. 24"
+                  class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+
+              <div>
+                <label for="war-brand" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Brand / Model
+                </label>
+                <input
+                  id="war-brand"
+                  name="brand"
+                  type="text"
+                  bind:value={brand}
+                  placeholder="e.g. Apple / M4 Pro"
+                  class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label for="war-serial" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Serial Number
+                </label>
+                <input
+                  id="war-serial"
+                  name="serialNumber"
+                  type="text"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  bind:value={serialNumber}
+                  placeholder="Serial / IMEI"
+                  class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono-code dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label for="war-vendor" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Store / Vendor
+                </label>
+                <input
+                  id="war-vendor"
+                  name="vendor"
+                  type="text"
+                  bind:value={vendor}
+                  placeholder="e.g. Amazon, Best Buy"
+                  class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <div class="col-span-2">
+                  <label for="war-price" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Price
+                  </label>
+                  <input
+                    id="war-price"
+                    name="price"
+                    type="number"
+                    inputmode="decimal"
+                    min="0"
+                    step="0.01"
+                    oninvalid={() => (detailsOpen = true)}
+                    bind:value={priceInput}
+                    placeholder="0.00"
+                    class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </div>
+                <div>
+                  <label for="war-currency" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Curr.
+                  </label>
+                  <input
+                    id="war-currency"
+                    name="currency"
+                    type="text"
+                    maxlength="5"
+                    autocorrect="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    bind:value={currency}
+                    class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm uppercase dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </div>
+              </div>
+            </div>
+          {/if}
+        </div>
+      </details>
+
+      <!-- Dropdown 2: More options (warning days, tags, notes) -->
+      <details
+        bind:open={optionsOpen}
+        class="form-disclosure rounded-xl border border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/50"
+      >
+        <summary class="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-xs font-medium text-slate-800 select-none hover:bg-slate-100/70 dark:text-slate-200 dark:hover:bg-slate-900/60">
+          <span class="flex items-center gap-2">
+            <ChevronDown class="form-disclosure-chevron h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
+            <span>More Options</span>
+          </span>
+          {#if optionsFilledCount > 0}
+            <span class="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+              {optionsFilledCount} set
+            </span>
+          {:else}
+            <span class="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+              Alerts, tags, notes
+            </span>
+          {/if}
+        </summary>
+
+        <div class="space-y-4 border-t border-slate-200/80 p-4 dark:border-slate-800">
+          <!-- Custom Warning Lead Days Override -->
+          <div>
+            <label for="item-warning-days" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Warning Lead Days Override (optional)
+            </label>
+            <input
+              id="item-warning-days"
+              name="warningDays"
+              type="text"
+              bind:value={warningDaysInput}
+              aria-describedby="warning-days-help"
+              placeholder={`Default: ${app.settings.defaultWarningDays.join(', ')}`}
+              class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            />
+            <p id="warning-days-help" class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+              Comma-separated days before expiry (e.g. <code class="font-mono-code">90, 30, 7</code> for passports). Blank uses global defaults ({app.settings.defaultWarningDays.join(', ')}d).
+            </p>
+          </div>
+
+          <!-- Tags -->
+          <div>
+            <label for="item-tags-input" class="block text-xs font-medium text-slate-700 dark:text-slate-300">Tags</label>
+            <div class="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:has-[:focus-visible]:outline-blue-400">
+              {#each selectedTags as t (t)}
+                <span class="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                  #{t}
+                  <button
+                    type="button"
+                    onclick={() => removeTag(t)}
+                    aria-label={`Remove tag ${t}`}
+                    class="inline-flex min-h-5 min-w-5 items-center justify-center rounded text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100"
+                  >
+                    ×
+                  </button>
+                </span>
+              {/each}
+              <input
+                id="item-tags-input"
+                type="text"
+                bind:value={tagDraft}
+                onkeydown={handleTagKeydown}
+                placeholder="Type tag & press Enter..."
+                class="min-w-32 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400"
+              />
+            </div>
+            {#if suggestedTags.length > 0}
+              <div class="mt-1.5 flex flex-wrap gap-1">
+                {#each suggestedTags as st (st.id)}
+                  <button
+                    type="button"
+                    onclick={() => addTag(st.name)}
+                    class="rounded border border-slate-200 px-1.5 py-0.5 text-[11px] text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-800"
+                  >
+                    + #{st.name}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+
+          <!-- Notes -->
+          <div>
+            <label for="item-notes" class="block text-xs font-medium text-slate-700 dark:text-slate-300">Notes</label>
+            <textarea
+              id="item-notes"
+              name="notes"
+              rows="3"
+              bind:value={notes}
+              placeholder="Coverage details, claim instructions, storage location..."
+              class="auto-size-textarea mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            ></textarea>
+          </div>
+        </div>
+      </details>
     </div>
 
-    <footer class="flex items-center justify-end gap-2.5 border-t border-zinc-200 px-5 py-3.5 dark:border-zinc-800">
+    <footer class="flex items-center justify-end gap-2.5 border-t border-slate-200 px-5 py-3.5 dark:border-slate-800">
       <button
         type="button"
         disabled={saving}
         onclick={() => dialogEl?.close()}
-        class="rounded-lg border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+        class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
       >
         Cancel
       </button>
       <button
         type="submit"
         disabled={saving || uploading}
-        class="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+        class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-xs shadow-blue-600/20 hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-500"
       >
         {saving
           ? 'Saving...'
@@ -817,4 +1293,14 @@
       </button>
     </footer>
   </form>
+
+  <CameraCaptureModal
+    open={cameraModalOpen}
+    onCapture={(file) => {
+      cameraModalOpen = false;
+      void processScannedFile(file);
+    }}
+    onClose={() => (cameraModalOpen = false)}
+    onFallbackFile={() => scanFileInputEl?.click()}
+  />
 </dialog>

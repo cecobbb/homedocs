@@ -60,14 +60,14 @@
   onclose={handleClose}
   onpointerdown={handlePointerDown}
   onpointerup={handlePointerUp}
-  class="m-auto h-[min(90vh,52rem)] w-[min(95vw,64rem)] rounded-xl border border-zinc-200 bg-white p-0 text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+  class="m-auto h-[min(90vh,52rem)] w-[min(95vw,64rem)] rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
 >
   {#if attachment}
     <div class="flex h-full flex-col">
-      <header class="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+      <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
         <div class="min-w-0">
           <h1 id="preview-dialog-title" class="truncate text-sm font-semibold">{attachment.fileName}</h1>
-          <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+          <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             {formatBytes(attachment.sizeBytes)} · {attachment.mimeType} ·
             {attachment.storageBackend === 'gdrive' ? 'Stored in Google Drive' : 'Stored locally'}
           </p>
@@ -78,14 +78,14 @@
               href={attachment.driveWebViewLink}
               target="_blank"
               rel="noopener noreferrer"
-              class="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               Open in Google Drive ↗
             </a>
           {/if}
           <a
             href={api.attachmentUrl(attachment.id, true)}
-            class="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             Download
           </a>
@@ -93,14 +93,14 @@
             type="button"
             autofocus
             onclick={() => dialogEl?.close()}
-            class="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+            class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-500"
           >
             Close
           </button>
         </div>
       </header>
 
-      <div class="flex flex-1 items-center justify-center overflow-auto bg-zinc-100 p-4 dark:bg-zinc-950">
+      <div class="flex flex-1 items-center justify-center overflow-auto bg-slate-100 p-4 dark:bg-[#0B1120]">
         {#if isImage}
           <img
             src={api.attachmentUrl(attachment.id, false)}
@@ -111,17 +111,17 @@
           <iframe
             src={api.attachmentUrl(attachment.id, false)}
             title={attachment.fileName}
-            class="h-full w-full rounded-lg border border-zinc-200 bg-white dark:border-zinc-800"
+            class="h-full w-full rounded-lg border border-slate-200 bg-white dark:border-slate-800"
           ></iframe>
         {:else}
-          <div class="max-w-md rounded-xl border border-zinc-200 bg-white p-6 text-center dark:border-zinc-800 dark:bg-zinc-900">
+          <div class="max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center dark:border-slate-800 dark:bg-slate-900">
             <p class="text-sm font-medium">Inline preview is not available for {attachment.mimeType}</p>
-            <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Download the file or open it directly in Google Drive.
             </p>
             <a
               href={api.attachmentUrl(attachment.id, true)}
-              class="mt-4 inline-block rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
+              class="mt-4 inline-block rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-500"
             >
               Download {attachment.fileName}
             </a>

@@ -63,21 +63,24 @@
   bind:this={dialogEl}
   aria-labelledby="confirm-dialog-title"
   closedby={busy ? 'none' : 'any'}
+  oncancel={(e) => {
+    if (busy) e.preventDefault();
+  }}
   onclose={handleClose}
   onpointerdown={handlePointerDown}
   onpointerup={handlePointerUp}
-  class="m-auto w-[min(92vw,26rem)] rounded-xl border border-zinc-200 bg-white p-0 text-zinc-900 shadow-xl dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+  class="m-auto w-[min(92vw,26rem)] rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
 >
   <div class="p-5">
     <h1 id="confirm-dialog-title" class="text-base font-semibold tracking-tight">{title}</h1>
-    <p class="mt-2 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{message}</p>
+    <p class="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">{message}</p>
     <div class="mt-5 flex items-center justify-end gap-2.5">
       <button
         type="button"
         autofocus
         disabled={busy}
         onclick={onCancel}
-        class="rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+        class="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
       >
         Cancel
       </button>
@@ -87,7 +90,7 @@
         onclick={onConfirm}
         class="rounded-lg px-3.5 py-2 text-sm font-medium text-white disabled:opacity-50 {destructive
           ? 'bg-rose-600 hover:bg-rose-700 dark:bg-rose-600 dark:hover:bg-rose-500'
-          : 'bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200'}"
+          : 'bg-blue-600 hover:bg-blue-700 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-500'}"
       >
         {busy ? 'Working...' : confirmLabel}
       </button>

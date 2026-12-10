@@ -20,11 +20,16 @@ class AppState {
   categories = $state<Category[]>([]);
   tags = $state<Tag[]>([]);
   toasts = $state<ToastItem[]>([]);
+  liveAnnouncement = $state('');
   themePref = $state<ThemePref>('system');
   systemDark = $state(false);
   dataRevision = $state(0);
 
   private toastSeq = 0;
+  private toastTimers = new Map<
+    number,
+    { timer: ReturnType<typeof setTimeout> | null; remaining: number; startedAt: number }
+  >();
 
   constructor() {
     setUnauthorizedHandler(() => {
@@ -102,12 +107,56 @@ class AppState {
   notify(message: string, tone: ToastItem['tone'] = 'info') {
     const id = ++this.toastSeq;
     this.toasts = [...this.toasts, { id, message, tone }];
-    setTimeout(() => {
-      this.toasts = this.toasts.filter((t) => t.id !== id);
-    }, 4200);
+    this.scheduleToastDismiss(id, 4200);
+
+    if (typeof document !== 'undefined') {
+      if ('ariaNotify' in document && typeof (document as Document & { ariaNotify?: (msg: string) => void }).ariaNotify === 'function') {
+        (document as Document & { ariaNotify: (msg: string) => void }).ariaNotify(message);
+      } else {
+        if (this.liveAnnouncement === message) {
+          this.liveAnnouncement = '';
+          queueMicrotask(() => {
+            this.liveAnnouncement = message;
+          });
+        } else {
+          this.liveAnnouncement = message;
+        }
+      }
+    }
+  }
+
+  private scheduleToastDismiss(id: number, delayMs: number) {
+    const timer = setTimeout(() => {
+      this.dismissToast(id);
+    }, delayMs);
+    this.toastTimers.set(id, { timer, remaining: delayMs, startedAt: Date.now() });
+  }
+
+  pauseToast(id: number) {
+    const entry = this.toastTimers.get(id);
+    if (!entry || entry.timer === null) return;
+    clearTimeout(entry.timer);
+    const elapsed = Date.now() - entry.startedAt;
+    entry.timer = null;
+    entry.remaining = Math.max(0, entry.remaining - elapsed);
+  }
+
+  resumeToast(id: number) {
+    const entry = this.toastTimers.get(id);
+    if (!entry || entry.timer !== null) return;
+    if (!this.toasts.some((t) => t.id === id)) {
+      this.toastTimers.delete(id);
+      return;
+    }
+    this.scheduleToastDismiss(id, Math.max(1200, entry.remaining));
   }
 
   dismissToast(id: number) {
+    const entry = this.toastTimers.get(id);
+    if (entry?.timer) {
+      clearTimeout(entry.timer);
+    }
+    this.toastTimers.delete(id);
     this.toasts = this.toasts.filter((t) => t.id !== id);
   }
 

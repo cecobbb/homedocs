@@ -25,7 +25,7 @@
       case 'active':
         return 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-500/30';
       case 'archived':
-        return 'bg-zinc-100 text-zinc-600 ring-zinc-500/20 dark:bg-zinc-800/80 dark:text-zinc-400 dark:ring-zinc-600/30';
+        return 'bg-slate-100 text-slate-600 ring-slate-500/20 dark:bg-slate-800/80 dark:text-slate-400 dark:ring-slate-600/30';
       default:
         return 'bg-slate-100 text-slate-700 ring-slate-500/20 dark:bg-slate-800/80 dark:text-slate-300 dark:ring-slate-600/30';
     }
@@ -40,7 +40,7 @@
       case 'active':
         return 'bg-emerald-500';
       case 'archived':
-        return 'bg-zinc-400';
+        return 'bg-slate-400';
       default:
         return 'bg-slate-400';
     }
@@ -48,7 +48,7 @@
 </script>
 
 <span
-  class="inline-flex items-center gap-1.5 rounded-full font-medium ring-1 ring-inset {compact
+  class="status-badge inline-flex items-center gap-1.5 rounded-full border border-transparent font-medium ring-1 ring-inset {compact
     ? 'px-2 py-0.5 text-xs'
     : 'px-2.5 py-0.5 text-xs'} {classes}"
 >

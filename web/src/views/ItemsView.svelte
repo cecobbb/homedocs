@@ -115,12 +115,12 @@
 <div class="mx-auto max-w-5xl space-y-5">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h1 class="text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{pageTitle}</h1>
-      <p class="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
+      <h1 class="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">{pageTitle}</h1>
+      <p class="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
         {#if viewMode === 'archived'}
           Past documents, expired warranties, and replaced renewals.
         {:else}
-          Search across titles, issuers, serial numbers, and tags. Press <kbd class="rounded border border-zinc-300 px-1 py-0.5 font-mono-code text-[11px] dark:border-zinc-700">/</kbd> to search.
+          Search across titles, issuers, serial numbers, and tags. Press <kbd class="rounded border border-slate-300 px-1 py-0.5 font-mono-code text-[11px] dark:border-slate-700">/</kbd> to search.
         {/if}
       </p>
     </div>
@@ -128,7 +128,7 @@
       <button
         type="button"
         onclick={() => onNewItem(viewMode === 'warranty' ? 'warranty' : 'document')}
-        class="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+        class="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white shadow-xs shadow-blue-600/20 hover:bg-blue-700 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-500"
       >
         <Plus class="h-3.5 w-3.5" />
         <span>New {viewMode === 'warranty' ? 'Warranty' : viewMode === 'document' ? 'Document' : 'Item'}</span>
@@ -137,11 +137,11 @@
   </div>
 
   <!-- Search & Filters -->
-  <search class="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
+  <search class="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
     <div class="flex flex-wrap items-center gap-2.5">
       <div class="relative min-w-52 flex-1">
         <label for="items-search" class="sr-only">Search items</label>
-        <Search class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+        <Search class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
         <input
           bind:this={searchInputEl}
           id="items-search"
@@ -150,13 +150,18 @@
           autocorrect="off"
           autocapitalize="none"
           spellcheck="false"
+          enterkeyhint="search"
           placeholder="Search title, issuer, doc #, serial..."
-          class="block w-full rounded-lg border border-zinc-200 bg-zinc-50 py-2 pr-3 pl-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-500 dark:focus:bg-zinc-900"
+          class="block w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-blue-400 dark:focus:bg-slate-900"
         />
       </div>
 
       {#if viewMode === 'all' || viewMode === 'archived'}
-        <div class="flex items-center rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 text-xs dark:border-zinc-700 dark:bg-zinc-950">
+        <div
+          role="group"
+          aria-label="Filter by type"
+          class="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+        >
           {#each [
             { val: '', label: 'All' },
             { val: 'document', label: 'Documents' },
@@ -164,10 +169,11 @@
           ] as opt (opt.val)}
             <button
               type="button"
+              aria-pressed={typeFilter === opt.val}
               onclick={() => (typeFilter = opt.val)}
               class="rounded-md px-2.5 py-1.5 font-medium transition-colors {typeFilter === opt.val
-                ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100'
-                : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'}"
+                ? 'bg-white text-blue-700 shadow-xs dark:bg-slate-800 dark:text-blue-300'
+                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'}"
             >
               {opt.label}
             </button>
@@ -181,7 +187,7 @@
           <select
             id="filter-status"
             bind:value={statusFilter}
-            class="rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
+            class="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           >
             <option value="">All Statuses</option>
             <option value="expired">Expired</option>
@@ -197,7 +203,7 @@
         <select
           id="filter-category"
           bind:value={categoryFilter}
-          class="rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
+          class="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
         >
           <option value="">All Categories</option>
           {#each app.categories as cat (cat.id)}
@@ -212,7 +218,7 @@
           <select
             id="filter-tag"
             bind:value={tagFilter}
-            class="rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
+            class="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
           >
             <option value="">All Tags</option>
             {#each app.tags as t (t.id)}
@@ -227,7 +233,7 @@
         <select
           id="filter-sort"
           bind:value={sortBy}
-          class="rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
+          class="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
         >
           <option value="expires_asc">Soonest Expiry</option>
           <option value="expires_desc">Latest Expiry</option>
@@ -247,13 +253,13 @@
   {#if loading}
     <div class="space-y-2">
       {#each [1, 2, 3] as n (n)}
-        <div class="h-14 animate-pulse rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"></div>
+        <div class="h-14 motion-safe:animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"></div>
       {/each}
     </div>
   {:else if items.length === 0}
-    <div class="rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-10 text-center dark:border-zinc-800 dark:bg-zinc-900">
-      <p class="text-sm font-medium text-zinc-900 dark:text-zinc-100">No items match your filters</p>
-      <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+    <div class="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center dark:border-slate-800 dark:bg-slate-900">
+      <p class="text-sm font-medium text-slate-900 dark:text-white">No items match your filters</p>
+      <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
         Try clearing your search or add a new document or warranty.
       </p>
     </div>
@@ -263,29 +269,34 @@
       tabindex="0"
       role="region"
       aria-labelledby="items-table-caption"
-      class="table-wrapper rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
+      class="table-wrapper max-h-[75vh] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900"
     >
-      <table class="items-table w-full border-collapse text-left text-sm">
+      <table class="items-table w-full border-separate border-spacing-0 text-left text-sm">
         <caption id="items-table-caption" class="sr-only">{pageTitle} list</caption>
-        <thead class="border-b border-zinc-200 bg-zinc-50/80 text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-400">
+        <thead class="sticky top-0 z-10 bg-slate-50/95 text-xs font-medium text-slate-500 backdrop-blur-xs dark:bg-slate-950/95 dark:text-slate-400">
           <tr>
-            <th scope="col" class="px-4 py-2.5">Item</th>
-            <th scope="col" class="px-4 py-2.5">Category</th>
-            <th scope="col" class="px-4 py-2.5">Expires</th>
-            <th scope="col" class="px-4 py-2.5">Status</th>
-            <th scope="col" class="px-4 py-2.5 text-right">Files</th>
+            <th scope="col" class="border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">Item</th>
+            <th scope="col" class="border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">Category</th>
+            <th scope="col" class="border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">Expires</th>
+            <th scope="col" class="border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">Status</th>
+            <th scope="col" class="border-b border-slate-200 px-4 py-2.5 text-right dark:border-slate-800">Files</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
+        <tbody>
           {#each items as item (item.id)}
-            <tr class="transition-colors hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40">
-              <th scope="row" class="px-4 py-3 font-normal">
+            <tr class="transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+              <th scope="row" class="border-b border-slate-100 px-4 py-3 font-normal dark:border-slate-800">
                 <button
                   type="button"
                   onclick={() => onSelectItem(item)}
                   class="flex w-full items-center gap-3 text-left"
                 >
-                  <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                  <span
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border {item.type ===
+                    'document'
+                      ? 'border-blue-100 bg-blue-50/80 text-blue-600 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-400'
+                      : 'border-amber-100 bg-amber-50/80 text-amber-600 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-400'}"
+                  >
                     {#if item.type === 'document'}
                       <FileText class="h-4 w-4" />
                     {:else}
@@ -293,8 +304,8 @@
                     {/if}
                   </span>
                   <div class="min-w-0">
-                    <p class="truncate font-medium text-zinc-900 dark:text-zinc-100">{item.title}</p>
-                    <p class="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                    <p class="truncate font-medium text-slate-900 dark:text-white">{item.title}</p>
+                    <p class="truncate text-xs text-slate-500 dark:text-slate-400">
                       {item.issuer || item.brand || item.vendor || item.type}
                       {#if (item.tags?.length ?? 0) > 0}
                         · {item.tags.map((t) => `#${t.name}`).join(' ')}
@@ -303,35 +314,40 @@
                   </div>
                 </button>
               </th>
-              <td class="px-4 py-3 text-xs text-zinc-600 dark:text-zinc-300" data-label="Category">
+              <td class="border-b border-slate-100 px-4 py-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300" data-label="Category">
                 {#if item.category}
                   <span class="inline-flex items-center gap-1.5">
-                    <span class="h-2 w-2 rounded-full" style="background-color: {item.category.color}"></span>
+                    <span class="h-2 w-2 rounded-full" style="background-color: {item.category.color}" aria-hidden="true"></span>
                     {item.category.name}
                   </span>
                 {:else}
-                  <span class="text-zinc-400">—</span>
+                  <span class="text-slate-500 dark:text-slate-400">—</span>
                 {/if}
               </td>
-              <td class="px-4 py-3 font-mono-code text-xs text-zinc-600 dark:text-zinc-300" data-label="Expires">
-                {item.expiresAt ? formatDate(item.expiresAt) : '—'}
+              <td class="border-b border-slate-100 px-4 py-3 font-mono-code text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300" data-label="Expires">
+                {#if item.expiresAt}
+                  <time datetime={item.expiresAt}>{formatDate(item.expiresAt)}</time>
+                {:else}
+                  —
+                {/if}
               </td>
-              <td class="px-4 py-3" data-label="Status">
+              <td class="border-b border-slate-100 px-4 py-3 dark:border-slate-800" data-label="Status">
                 <StatusBadge status={item.computedStatus} daysRemaining={item.daysRemaining} compact />
               </td>
-              <td class="px-4 py-3 text-right" data-label="Files">
+              <td class="border-b border-slate-100 px-4 py-3 text-right dark:border-slate-800" data-label="Files">
                 {#if (item.attachments?.length ?? 0) > 0}
                   <button
                     type="button"
                     onclick={() => onPreviewAttachment(item.attachments[0])}
                     title={`Preview ${item.attachments[0].fileName}`}
-                    class="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    aria-label={`Preview ${item.attachments[0].fileName} (${item.attachmentCount} ${item.attachmentCount === 1 ? 'file' : 'files'})`}
+                    class="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                   >
                     <Eye class="h-3 w-3" />
                     <span>{item.attachmentCount}</span>
                   </button>
                 {:else}
-                  <span class="inline-flex items-center gap-1 text-xs text-zinc-400">
+                  <span class="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
                     <Paperclip class="h-3 w-3" />
                     <span>0</span>
                   </span>
@@ -346,6 +362,11 @@
 </div>
 
 <style>
+  .items-table tbody tr:last-child th,
+  .items-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
   @container (width < 640px) {
     .items-table,
     .items-table thead,
@@ -362,9 +383,15 @@
 
     .items-table tbody tr {
       padding: 0.75rem 1rem;
+      border-bottom: 1px solid light-dark(#f1f5f9, #1e293b);
+    }
+
+    .items-table tbody tr:last-child {
+      border-bottom: 0;
     }
 
     .items-table tbody th {
+      border-bottom: 0;
       padding: 0 0 0.5rem 0;
     }
 
@@ -372,6 +399,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      border-bottom: 0;
       padding: 0.25rem 0;
       text-align: right;
     }
@@ -379,7 +407,7 @@
     .items-table tbody td::before {
       content: attr(data-label);
       font-size: 0.75rem;
-      color: light-dark(#71717a, #a1a1aa);
+      color: light-dark(#64748b, #94a3b8);
       font-weight: 500;
     }
   }

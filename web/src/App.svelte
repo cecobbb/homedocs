@@ -49,6 +49,27 @@
   });
 
   $effect(() => {
+    if (typeof document === 'undefined') return;
+    if (!app.authLoaded) {
+      document.title = 'HomeDocs';
+      return;
+    }
+    if (!app.auth.authenticated) {
+      document.title = app.auth.setupComplete ? 'Sign in | HomeDocs' : 'Set up Vault | HomeDocs';
+      return;
+    }
+    const routeTitles: Record<string, string> = {
+      '/': 'Dashboard | HomeDocs',
+      '/items': 'All Items | HomeDocs',
+      '/documents': 'Documents | HomeDocs',
+      '/warranties': 'Warranties | HomeDocs',
+      '/archived': 'Archived Items | HomeDocs',
+      '/settings': 'Settings | HomeDocs',
+    };
+    document.title = routeTitles[router.pathname] ?? 'Dashboard | HomeDocs';
+  });
+
+  $effect(() => {
     if (app.auth.authenticated) {
       void app.dataRevision;
       api
@@ -148,16 +169,17 @@
 </script>
 
 {#if !app.authLoaded}
-  <div class="flex min-h-dvh items-center justify-center bg-zinc-50 text-sm text-zinc-500 dark:bg-zinc-950 dark:text-zinc-400">
+  <div class="flex min-h-dvh items-center justify-center bg-slate-50 text-sm text-slate-500 dark:bg-[#0B1120] dark:text-slate-400">
     Loading HomeDocs...
   </div>
 {:else if !app.auth.authenticated}
   <AuthView />
 {:else}
-  <div class="flex min-h-dvh flex-col bg-zinc-50 dark:bg-zinc-950 md:flex-row">
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div class="flex min-h-dvh flex-col bg-slate-50 dark:bg-[#0B1120] md:flex-row">
     <Sidebar {gdriveStatus} onNewItem={openNewItem} />
 
-    <main class="flex-1 px-4 py-6 pb-24 sm:px-8 md:py-8 md:pb-10">
+    <main id="main-content" tabindex="-1" class="flex-1 px-4 py-6 pb-24 outline-none sm:px-8 md:py-8 md:pb-10">
       {#if router.pathname === '/' || router.pathname === ''}
         <DashboardView
           onNewItem={openNewItem}
