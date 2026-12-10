@@ -1,0 +1,18 @@
+services:
+  homedocs:
+    build: .
+    image: homedocs:latest
+    container_name: homedocs
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      HOMEDOCS_ADDR: ":8080"
+      HOMEDOCS_DATA_DIR: "/data"
+      HOMEDOCS_BASE_URL: "${HOMEDOCS_BASE_URL:-http://localhost:8080}"
+      HOMEDOCS_MAX_UPLOAD_MB: "${HOMEDOCS_MAX_UPLOAD_MB:-25}"
+      HOMEDOCS_SECRET_KEY: "${HOMEDOCS_SECRET_KEY:-}"
+      HOMEDOCS_GDRIVE_CLIENT_ID: "${HOMEDOCS_GDRIVE_CLIENT_ID:-}"
+      HOMEDOCS_GDRIVE_CLIENT_SECRET: "${HOMEDOCS_GDRIVE_CLIENT_SECRET:-}"
+    volumes:
+      - ./data:/data

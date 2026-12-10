@@ -1,0 +1,27 @@
+# Binaries & build outputs
+bin/
+/homedocs
+*.exe
+*.test
+*.out
+
+# Local data & databases
+data/
+*.db
+*.db-wal
+*.db-shm
+secret.key
+
+# Environment files
+.env
+.env.local
+
+# Frontend dependencies & build
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# OS & editor files
+.DS_Store
+.vscode/
+.idea/
