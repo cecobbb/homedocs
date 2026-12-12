@@ -12,6 +12,7 @@
     X,
   } from '@lucide/svelte';
   import { api, ApiError } from '../api';
+  import { suggestCategoryId } from '../categoryMatch';
   import { addMonthsCalendar, formatBytes, todayISO } from '../dates';
   import { OCR_LANGUAGES, scanImageFile } from '../ocr';
   import type { ParsedScanResult } from '../ocrParser';
@@ -19,6 +20,7 @@
   import type { Attachment, Item, ItemPayload, ItemType } from '../types';
   import CameraCaptureModal from './CameraCaptureModal.svelte';
   import CategoryIcon from './CategoryIcon.svelte';
+  import DateInput from './DateInput.svelte';
 
   interface Props {
     open: boolean;
@@ -95,12 +97,28 @@
   let saving = $state(false);
   let errorMsg = $state('');
   let dragOver = $state(false);
+  let formResetSeq = $state(0);
+  let categoryTouchedByUser = $state(false);
 
   const filteredCategories = $derived(
     app.categories.filter((c) => c.itemType === type || c.itemType === 'both'),
   );
 
   const selectedCategory = $derived(app.categories.find((c) => c.id === categoryId) ?? null);
+
+  $effect(() => {
+    if (categoryId && app.categories.length > 0 && !filteredCategories.some((c) => c.id === categoryId)) {
+      categoryId = '';
+    }
+  });
+
+  $effect(() => {
+    if (mode !== 'create' || categoryTouchedByUser) return;
+    const suggested = suggestCategoryId(title, app.categories, type);
+    if (suggested) {
+      categoryId = suggested;
+    }
+  });
 
   const suggestedTags = $derived(
     app.tags.filter((t) => !selectedTags.includes(t.name.toLowerCase())).slice(0, 8),
@@ -229,6 +247,16 @@
     if (parsed.currency && (!overwriteEmptyOnly || !currency.trim() || currency === 'USD')) {
       currency = parsed.currency;
     }
+    if (!categoryId || !categoryTouchedByUser) {
+      const scanSource = [parsed.title, parsed.issuer, parsed.vendor, parsed.brand, parsed.rawText]
+        .filter(Boolean)
+        .join(' ');
+      const suggestedCat = suggestCategoryId(scanSource, app.categories, type);
+      if (suggestedCat) {
+        categoryId = suggestedCat;
+        applied.push('Category');
+      }
+    }
 
     const detailKeys = [
       'Issuer',
@@ -296,6 +324,8 @@
   }
 
   function resetFromProps() {
+    formResetSeq += 1;
+    categoryTouchedByUser = false;
     cancelScan();
     cameraModalOpen = false;
     scanSummary = null;
@@ -844,14 +874,17 @@
           <label for="item-expires" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
             Expiration Date
           </label>
-          <input
+          <DateInput
             id="item-expires"
             name="expiresAt"
-            type="date"
             bind:value={expiresAt}
-            class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            resetKey={formResetSeq}
+            describedBy="item-expires-help"
+            inputClass="bg-white dark:bg-slate-950"
           />
-          <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Blank = Lifetime / No Expiry</p>
+          <p id="item-expires-help" class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Type DD.MM.YYYY or pick calendar · Blank = Lifetime
+          </p>
         </div>
 
         <div>
@@ -862,6 +895,7 @@
               id="item-category"
               name="categoryId"
               bind:value={categoryId}
+              onchange={() => (categoryTouchedByUser = true)}
               class="block min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             >
               <option value="">Uncategorized</option>
@@ -1034,12 +1068,13 @@
                 <label for="doc-issued" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Issue Date
                 </label>
-                <input
+                <DateInput
                   id="doc-issued"
                   name="issuedAt"
-                  type="date"
                   bind:value={issuedAt}
-                  class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  resetKey={formResetSeq}
+                  inputClass="bg-white dark:bg-slate-900"
+                  oninvalid={() => (detailsOpen = true)}
                 />
               </div>
               <div>
@@ -1066,13 +1101,14 @@
                 <label for="war-purchased" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Purchase Date
                 </label>
-                <input
+                <DateInput
                   id="war-purchased"
                   name="purchasedAt"
-                  type="date"
                   bind:value={purchasedAt}
+                  resetKey={formResetSeq}
+                  inputClass="bg-white dark:bg-slate-900"
                   onchange={handlePurchaseOrMonthsChange}
-                  class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  oninvalid={() => (detailsOpen = true)}
                 />
               </div>
 

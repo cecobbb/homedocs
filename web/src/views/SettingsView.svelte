@@ -15,6 +15,7 @@
   import { onMount } from 'svelte';
   import { api, ApiError } from '../lib/api';
   import { CATEGORY_ICON_LIST } from '../lib/categoryIcons';
+  import { suggestCategoryIconKey } from '../lib/categoryMatch';
   import CategoryIcon from '../lib/components/CategoryIcon.svelte';
   import { router } from '../lib/router.svelte';
   import { app, type ThemePref } from '../lib/stores.svelte';
@@ -36,7 +37,14 @@
   let newCatType = $state<'document' | 'warranty' | 'both'>('both');
   let newCatColor = $state('#2563eb');
   let newCatIcon = $state('folder');
+  let newCatIconTouched = $state(false);
   let savingCat = $state(false);
+
+  $effect(() => {
+    if (newCatIconTouched) return;
+    const suggested = suggestCategoryIconKey(newCatName);
+    newCatIcon = suggested ?? 'folder';
+  });
   let editingIconCatId = $state<string | null>(null);
   let updatingCatIconId = $state<string | null>(null);
 
@@ -185,6 +193,7 @@
       });
       newCatName = '';
       newCatIcon = 'folder';
+      newCatIconTouched = false;
       await app.loadReferenceData();
       app.notify('Category added', 'success');
     } catch (err) {
@@ -527,7 +536,10 @@
               aria-pressed={newCatIcon === opt.key}
               aria-label={opt.label}
               title={opt.label}
-              onclick={() => (newCatIcon = opt.key)}
+              onclick={() => {
+                newCatIcon = opt.key;
+                newCatIconTouched = true;
+              }}
               class="inline-flex items-center justify-center rounded-lg p-1 transition-all hover:bg-slate-100 dark:hover:bg-slate-800 {newCatIcon ===
               opt.key
                 ? 'bg-blue-50/60 ring-2 ring-blue-600 dark:bg-blue-950/40 dark:ring-blue-400'

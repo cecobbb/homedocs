@@ -70,3 +70,83 @@ export function todayISO(): string {
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
+
+function buildValidISODate(y: number, m: number, d: number): string | null {
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null;
+  if (y < 1900 || y > 2199 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    return null;
+  }
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function expandTwoDigitYear(yy: number): number {
+  return yy >= 70 ? 1900 + yy : 2000 + yy;
+}
+
+export function formatISODateToDMY(iso?: string | null): string {
+  if (!iso) return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!match) return '';
+  const [, yyyy, mm, dd] = match;
+  if (!buildValidISODate(Number(yyyy), Number(mm), Number(dd))) return '';
+  return `${dd}.${mm}.${yyyy}`;
+}
+
+/**
+ * Parses flexible user-typed dates (`DD.MM.YYYY`, `DD/MM/YYYY`, `YYYY-MM-DD`, `DDMMYYYY`, `DDMMYY`)
+ * into canonical ISO `YYYY-MM-DD`. Returns `''` for blank input and `null` for invalid dates.
+ */
+export function parseUserDateInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') return '';
+
+  // 1. YYYY-MM-DD / YYYY.MM.DD / YYYY/MM/DD / YYYY,MM,DD / YYYY MM DD
+  let match = /^(\d{4})[.\-/,\s]+(\d{1,2})[.\-/,\s]+(\d{1,2})$/.exec(trimmed);
+  if (match) {
+    return buildValidISODate(Number(match[1]), Number(match[2]), Number(match[3]));
+  }
+
+  // 2. DD.MM.YYYY / DD/MM/YYYY / DD-MM-YYYY (also supports 2-digit YY)
+  match = /^(\d{1,2})[.\-/,\s]+(\d{1,2})[.\-/,\s]+(\d{2}|\d{4})$/.exec(trimmed);
+  if (match) {
+    const d = Number(match[1]);
+    const m = Number(match[2]);
+    const rawYear = match[3];
+    const y = rawYear.length === 2 ? expandTwoDigitYear(Number(rawYear)) : Number(rawYear);
+    return buildValidISODate(y, m, d);
+  }
+
+  // 3. Compact 8 digits: try DDMMYYYY first, then YYYYMMDD
+  match = /^(\d{8})$/.exec(trimmed);
+  if (match) {
+    const s = match[1];
+    const d1 = Number(s.slice(0, 2));
+    const m1 = Number(s.slice(2, 4));
+    const y1 = Number(s.slice(4, 8));
+    if (y1 >= 1900 && y1 <= 2199) {
+      const asDMY = buildValidISODate(y1, m1, d1);
+      if (asDMY) return asDMY;
+    }
+    const y2 = Number(s.slice(0, 4));
+    const m2 = Number(s.slice(4, 6));
+    const d2 = Number(s.slice(6, 8));
+    if (y2 >= 1900 && y2 <= 2199) {
+      return buildValidISODate(y2, m2, d2);
+    }
+    return null;
+  }
+
+  // 4. Compact 6 digits: DDMMYY
+  match = /^(\d{6})$/.exec(trimmed);
+  if (match) {
+    const s = match[1];
+    const d = Number(s.slice(0, 2));
+    const m = Number(s.slice(2, 4));
+    const y = expandTwoDigitYear(Number(s.slice(4, 6)));
+    return buildValidISODate(y, m, d);
+  }
+
+  return null;
+}
