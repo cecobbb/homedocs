@@ -18,6 +18,7 @@
   import { app } from '../stores.svelte';
   import type { Attachment, Item, ItemPayload, ItemType } from '../types';
   import CameraCaptureModal from './CameraCaptureModal.svelte';
+  import CategoryIcon from './CategoryIcon.svelte';
 
   interface Props {
     open: boolean;
@@ -98,6 +99,8 @@
   const filteredCategories = $derived(
     app.categories.filter((c) => c.itemType === type || c.itemType === 'both'),
   );
+
+  const selectedCategory = $derived(app.categories.find((c) => c.id === categoryId) ?? null);
 
   const suggestedTags = $derived(
     app.tags.filter((t) => !selectedTags.includes(t.name.toLowerCase())).slice(0, 8),
@@ -853,17 +856,20 @@
 
         <div>
           <label for="item-category" class="block text-xs font-medium text-slate-700 dark:text-slate-300">Category</label>
-          <select
-            id="item-category"
-            name="categoryId"
-            bind:value={categoryId}
-            class="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-          >
-            <option value="">Uncategorized</option>
-            {#each filteredCategories as cat (cat.id)}
-              <option value={cat.id}>{cat.name}</option>
-            {/each}
-          </select>
+          <div class="mt-1.5 flex items-center gap-2">
+            <CategoryIcon category={selectedCategory} itemType={type} size="md" />
+            <select
+              id="item-category"
+              name="categoryId"
+              bind:value={categoryId}
+              class="block min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            >
+              <option value="">Uncategorized</option>
+              {#each filteredCategories as cat (cat.id)}
+                <option value={cat.id}>{cat.name}</option>
+              {/each}
+            </select>
+          </div>
         </div>
 
         {#if type === 'warranty'}

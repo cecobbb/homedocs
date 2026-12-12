@@ -14,9 +14,11 @@
   } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import { api, ApiError } from '../lib/api';
+  import { CATEGORY_ICON_LIST } from '../lib/categoryIcons';
+  import CategoryIcon from '../lib/components/CategoryIcon.svelte';
   import { router } from '../lib/router.svelte';
   import { app, type ThemePref } from '../lib/stores.svelte';
-  import type { GDriveStatus } from '../lib/types';
+  import type { Category, GDriveStatus } from '../lib/types';
 
   let gdrive = $state<GDriveStatus | null>(null);
   let loadingDrive = $state(true);
@@ -29,11 +31,14 @@
   let timezone = $state('UTC');
   let savingSettings = $state(false);
 
-  // Category creation
+  // Category creation & editing
   let newCatName = $state('');
   let newCatType = $state<'document' | 'warranty' | 'both'>('both');
   let newCatColor = $state('#2563eb');
+  let newCatIcon = $state('folder');
   let savingCat = $state(false);
+  let editingIconCatId = $state<string | null>(null);
+  let updatingCatIconId = $state<string | null>(null);
 
   // Password change
   let currentPassword = $state('');
@@ -176,14 +181,37 @@
         name: newCatName.trim(),
         itemType: newCatType,
         color: newCatColor,
+        icon: newCatIcon,
       });
       newCatName = '';
+      newCatIcon = 'folder';
       await app.loadReferenceData();
       app.notify('Category added', 'success');
     } catch (err) {
       app.notify(err instanceof ApiError ? err.message : 'Failed to create category', 'error');
     } finally {
       savingCat = false;
+    }
+  }
+
+  async function updateCategoryIcon(cat: Category, iconKey: string) {
+    if (updatingCatIconId) return;
+    updatingCatIconId = cat.id;
+    try {
+      await api.updateCategory(cat.id, {
+        name: cat.name,
+        itemType: cat.itemType,
+        color: cat.color,
+        icon: iconKey,
+      });
+      await app.loadReferenceData();
+      app.bumpRevision();
+      editingIconCatId = null;
+      app.notify('Category icon updated', 'success');
+    } catch (err) {
+      app.notify(err instanceof ApiError ? err.message : 'Failed to update category icon', 'error');
+    } finally {
+      updatingCatIconId = null;
     }
   }
 
@@ -442,74 +470,142 @@
   <!-- Categories & Tags -->
   <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
     <h2 id="settings-taxonomy-heading" class="text-sm font-semibold text-slate-900 dark:text-white">Categories & Tags</h2>
-    <form method="POST" aria-labelledby="settings-taxonomy-heading" onsubmit={addCategory} class="mt-3 flex flex-wrap items-end gap-2">
-      <div class="min-w-44 flex-1">
-        <label for="cat-name" class="block text-xs font-medium text-slate-700 dark:text-slate-300">New Category</label>
-        <input
-          id="cat-name"
-          name="categoryName"
-          type="text"
-          required
-          enterkeyhint="done"
-          bind:value={newCatName}
-          placeholder="e.g. Pets & Vet"
-          class="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950"
-        />
-      </div>
-      <div>
-        <label for="cat-type" class="block text-xs font-medium text-slate-700 dark:text-slate-300">Type</label>
-        <select
-          id="cat-type"
-          name="categoryType"
-          bind:value={newCatType}
-          class="mt-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+    <form method="POST" aria-labelledby="settings-taxonomy-heading" onsubmit={addCategory} class="mt-3 space-y-3">
+      <div class="flex flex-wrap items-end gap-2">
+        <div class="min-w-44 flex-1">
+          <label for="cat-name" class="block text-xs font-medium text-slate-700 dark:text-slate-300">New Category</label>
+          <input
+            id="cat-name"
+            name="categoryName"
+            type="text"
+            required
+            enterkeyhint="done"
+            bind:value={newCatName}
+            placeholder="e.g. Pets & Vet"
+            class="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+          />
+        </div>
+        <div>
+          <label for="cat-type" class="block text-xs font-medium text-slate-700 dark:text-slate-300">Type</label>
+          <select
+            id="cat-type"
+            name="categoryType"
+            bind:value={newCatType}
+            class="mt-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+          >
+            <option value="both">Both</option>
+            <option value="document">Documents</option>
+            <option value="warranty">Warranties</option>
+          </select>
+        </div>
+        <div>
+          <label for="cat-color" class="block text-xs font-medium text-slate-700 dark:text-slate-300">Color</label>
+          <input
+            id="cat-color"
+            name="categoryColor"
+            type="color"
+            bind:value={newCatColor}
+            class="mt-1 h-[34px] w-12 cursor-pointer rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-950"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={savingCat}
+          class="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white shadow-xs shadow-blue-600/20 hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-500"
         >
-          <option value="both">Both</option>
-          <option value="document">Documents</option>
-          <option value="warranty">Warranties</option>
-        </select>
+          <Plus class="h-3.5 w-3.5" />
+          <span>Add</span>
+        </button>
       </div>
+
       <div>
-        <label for="cat-color" class="block text-xs font-medium text-slate-700 dark:text-slate-300">Color</label>
-        <input
-          id="cat-color"
-          name="categoryColor"
-          type="color"
-          bind:value={newCatColor}
-          class="mt-1 h-[34px] w-12 cursor-pointer rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-950"
-        />
+        <span class="block text-xs font-medium text-slate-700 dark:text-slate-300">Icon</span>
+        <div role="group" aria-label="Choose category icon" class="mt-1.5 flex flex-wrap gap-1.5">
+          {#each CATEGORY_ICON_LIST as opt (opt.key)}
+            <button
+              type="button"
+              aria-pressed={newCatIcon === opt.key}
+              aria-label={opt.label}
+              title={opt.label}
+              onclick={() => (newCatIcon = opt.key)}
+              class="inline-flex items-center justify-center rounded-lg p-1 transition-all hover:bg-slate-100 dark:hover:bg-slate-800 {newCatIcon ===
+              opt.key
+                ? 'bg-blue-50/60 ring-2 ring-blue-600 dark:bg-blue-950/40 dark:ring-blue-400'
+                : 'opacity-80 hover:opacity-100'}"
+            >
+              <CategoryIcon
+                category={{ id: opt.key, name: opt.label, itemType: 'both', color: '#64748b', icon: opt.key, createdAt: '' }}
+                size="sm"
+              />
+            </button>
+          {/each}
+        </div>
       </div>
-      <button
-        type="submit"
-        disabled={savingCat}
-        class="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white shadow-xs shadow-blue-600/20 hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-500"
-      >
-        <Plus class="h-3.5 w-3.5" />
-        <span>Add</span>
-      </button>
     </form>
 
     <div class="mt-4 grid gap-2 sm:grid-cols-2">
       {#each app.categories as cat (cat.id)}
-        <div class="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
-          <div class="flex min-w-0 items-center gap-2">
-            <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background-color: {cat.color}" aria-hidden="true"></span>
-            <span class="truncate font-medium">{cat.name}</span>
-            <span class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-              {cat.itemType}
-            </span>
+        <div class="rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                aria-label={`Change icon for ${cat.name}`}
+                aria-expanded={editingIconCatId === cat.id}
+                title="Change category icon"
+                onclick={() => (editingIconCatId = editingIconCatId === cat.id ? null : cat.id)}
+                class="inline-flex shrink-0 rounded-md p-0.5 transition-all hover:bg-slate-100 dark:hover:bg-slate-800 {editingIconCatId ===
+                cat.id
+                  ? 'ring-2 ring-blue-600 dark:ring-blue-400'
+                  : ''}"
+              >
+                <CategoryIcon category={cat} size="sm" />
+              </button>
+              <span class="h-2 w-2 shrink-0 rounded-full" style="background-color: {cat.color}" aria-hidden="true"></span>
+              <span class="truncate font-medium">{cat.name}</span>
+              <span class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                {cat.itemType}
+              </span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="font-mono-code text-slate-500 dark:text-slate-400">{cat.itemCount ?? 0}</span>
+              <button
+                type="button"
+                onclick={() => removeCategory(cat.id)}
+                aria-label={`Delete category ${cat.name}`}
+                class="inline-flex min-h-6 min-w-6 items-center justify-center rounded text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
-          <div class="flex items-center gap-2">
-            <span class="font-mono-code text-slate-500 dark:text-slate-400">{cat.itemCount ?? 0}</span>
-            <button
-              type="button"
-              onclick={() => removeCategory(cat.id)}
-              aria-label={`Delete category ${cat.name}`}
-              class="inline-flex min-h-6 min-w-6 items-center justify-center rounded text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
+          {#if editingIconCatId === cat.id}
+            <div
+              role="group"
+              aria-label={`Select icon for ${cat.name}`}
+              class="mt-2 flex flex-wrap gap-1 border-t border-slate-100 pt-2 dark:border-slate-800"
             >
-              <Trash2 class="h-3.5 w-3.5" />
-            </button>
-          </div>
+              {#each CATEGORY_ICON_LIST as opt (opt.key)}
+                <button
+                  type="button"
+                  disabled={updatingCatIconId === cat.id}
+                  aria-pressed={cat.icon === opt.key}
+                  aria-label={opt.label}
+                  title={opt.label}
+                  onclick={() => updateCategoryIcon(cat, opt.key)}
+                  class="inline-flex items-center justify-center rounded-md p-0.5 transition-all hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800 {cat.icon ===
+                  opt.key
+                    ? 'ring-2 ring-blue-600 dark:ring-blue-400'
+                    : 'opacity-80 hover:opacity-100'}"
+                >
+                  <CategoryIcon
+                    category={{ id: opt.key, name: opt.label, itemType: 'both', color: '#64748b', icon: opt.key, createdAt: '' }}
+                    size="sm"
+                  />
+                </button>
+              {/each}
+            </div>
+          {/if}
         </div>
       {/each}
     </div>

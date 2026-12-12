@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Eye, FileText, Paperclip, Plus, Search, ShieldCheck } from '@lucide/svelte';
+  import { Eye, Paperclip, Plus, Search } from '@lucide/svelte';
   import { api, ApiError } from '../lib/api';
+  import CategoryIcon from '../lib/components/CategoryIcon.svelte';
   import StatusBadge from '../lib/components/StatusBadge.svelte';
   import { formatDate } from '../lib/dates';
   import { app } from '../lib/stores.svelte';
@@ -291,18 +292,7 @@
                   onclick={() => onSelectItem(item)}
                   class="flex w-full items-center gap-3 text-left"
                 >
-                  <span
-                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border {item.type ===
-                    'document'
-                      ? 'border-blue-100 bg-blue-50/80 text-blue-600 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-400'
-                      : 'border-amber-100 bg-amber-50/80 text-amber-600 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-400'}"
-                  >
-                    {#if item.type === 'document'}
-                      <FileText class="h-4 w-4" />
-                    {:else}
-                      <ShieldCheck class="h-4 w-4" />
-                    {/if}
-                  </span>
+                  <CategoryIcon category={item.category} itemType={item.type} size="md" />
                   <div class="min-w-0">
                     <p class="truncate font-medium text-slate-900 dark:text-white">{item.title}</p>
                     <p class="truncate text-xs text-slate-500 dark:text-slate-400">

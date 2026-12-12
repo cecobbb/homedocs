@@ -21,6 +21,7 @@
   import { formatBytes, formatDate, formatPrice } from '../dates';
   import { app } from '../stores.svelte';
   import type { Attachment, Item } from '../types';
+  import CategoryIcon from './CategoryIcon.svelte';
   import StatusBadge from './StatusBadge.svelte';
 
   interface Props {
@@ -132,30 +133,33 @@
   {#if item}
     <div class="flex h-full flex-col">
       <header class="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <span
-              class="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium capitalize {item.type ===
-              'document'
-                ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                : 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'}"
-            >
-              {#if item.type === 'document'}
-                <FileText class="h-3 w-3" />
-              {:else}
-                <ShieldCheck class="h-3 w-3" />
-              {/if}
-              {item.type}
-            </span>
-            {#if item.category}
-              <span class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:border-slate-800 dark:text-slate-400">
-                <span class="h-1.5 w-1.5 rounded-full" style="background-color: {item.category.color}" aria-hidden="true"></span>
-                {item.category.name}
+        <div class="flex min-w-0 items-start gap-3">
+          <CategoryIcon category={item.category} itemType={item.type} size="lg" class="mt-0.5" />
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span
+                class="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium capitalize {item.type ===
+                'document'
+                  ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                  : 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'}"
+              >
+                {#if item.type === 'document'}
+                  <FileText class="h-3 w-3" />
+                {:else}
+                  <ShieldCheck class="h-3 w-3" />
+                {/if}
+                {item.type}
               </span>
-            {/if}
-            <StatusBadge status={item.computedStatus} daysRemaining={item.daysRemaining} />
+              {#if item.category}
+                <span class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:border-slate-800 dark:text-slate-400">
+                  <span class="h-1.5 w-1.5 rounded-full" style="background-color: {item.category.color}" aria-hidden="true"></span>
+                  {item.category.name}
+                </span>
+              {/if}
+              <StatusBadge status={item.computedStatus} daysRemaining={item.daysRemaining} />
+            </div>
+            <h1 id="detail-drawer-title" class="mt-2 text-lg font-semibold tracking-tight">{item.title}</h1>
           </div>
-          <h1 id="detail-drawer-title" class="mt-2 text-lg font-semibold tracking-tight">{item.title}</h1>
         </div>
         <button
           type="button"
