@@ -228,6 +228,10 @@ func TestEndToEndAuthItemsAttachmentsAndSPA(t *testing.T) {
 	if resGood.StatusCode != 201 || att.MimeType != "image/png" {
 		t.Fatalf("unexpected upload response: %d %+v", resGood.StatusCode, att)
 	}
+	expectedPrefix := "Household-Passport_" + time.Now().UTC().Format("2006-01-02") + "_"
+	if !strings.HasPrefix(att.FileName, expectedPrefix) || !strings.HasSuffix(att.FileName, ".png") {
+		t.Fatalf("expected formatted attachment filename with prefix %q and .png suffix, got %q", expectedPrefix, att.FileName)
+	}
 
 	// Preview attachment inline
 	prevRes := e.doJSON(t, "GET", "/api/v1/attachments/"+att.ID+"/content", nil, false)

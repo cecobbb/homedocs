@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/cecobbb/homedocs/internal/db"
 	"github.com/cecobbb/homedocs/internal/models"
@@ -307,4 +309,85 @@ func TestGDriveUploadOpenTrashAndMigrate(t *testing.T) {
 	if gd.IsConnected(ctx) {
 		t.Fatalf("expected IsConnected=false after Disconnect")
 	}
+}
+
+func TestBuildAttachmentFileName(t *testing.T) {
+	fixedNow := time.Date(2026, 12, 12, 14, 30, 0, 0, time.UTC)
+
+	tests := []struct {
+		name      string
+		title     string
+		origName  string
+		mime      string
+		shortHash string
+		want      string
+	}{
+		{
+			name:      "english title with android numeric camera filename",
+			title:     "Obb debit card",
+			origName:  "17969094695161513892581423349552.jpg",
+			mime:      "image/jpeg",
+			shortHash: "a8f3d1",
+			want:      "Obb-debit-card_2026-12-12_a8f3d1.jpg",
+		},
+		{
+			name:      "cyrillic title with punctuation and uppercase ext",
+			title:     "Лична карта (Иван)",
+			origName:  "IMG_001.JPG",
+			mime:      "image/jpeg",
+			shortHash: "4c9e02",
+			want:      "Лична-карта-Иван_2026-12-12_4c9e02.jpg",
+		},
+		{
+			name:      "missing ext inferred from image/jpeg",
+			title:     "Car Insurance",
+			origName:  "camera-upload",
+			mime:      "image/jpeg",
+			shortHash: "112233",
+			want:      "Car-Insurance_2026-12-12_112233.jpg",
+		},
+		{
+			name:      "missing ext inferred from application/pdf",
+			title:     "Lease Agreement",
+			origName:  "scan",
+			mime:      "application/pdf",
+			shortHash: "abcdef",
+			want:      "Lease-Agreement_2026-12-12_abcdef.pdf",
+		},
+		{
+			name:      "empty or punctuation-only title falls back to attachment",
+			title:     "--- !!! ---",
+			origName:  "photo.png",
+			mime:      "image/png",
+			shortHash: "a8f3d1",
+			want:      "attachment_2026-12-12_a8f3d1.png",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := BuildAttachmentFileName(tc.title, tc.origName, tc.mime, fixedNow, tc.shortHash)
+			if got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("long cyrillic title truncates safely on rune boundary", func(t *testing.T) {
+		longTitle := strings.Repeat("Документ ", 15)
+		got := BuildAttachmentFileName(longTitle, "file.webp", "image/webp", fixedNow, "deadbe")
+		if !utf8.ValidString(got) {
+			t.Fatalf("result is not valid UTF-8: %q", got)
+		}
+		parts := strings.SplitN(got, "_", 2)
+		if len(parts) != 2 {
+			t.Fatalf("unexpected format: %q", got)
+		}
+		if utf8.RuneCountInString(parts[0]) > 60 {
+			t.Fatalf("slug exceeded 60 runes: %d (%q)", utf8.RuneCountInString(parts[0]), parts[0])
+		}
+		if strings.HasSuffix(parts[0], "-") {
+			t.Fatalf("slug should not end with trailing dash: %q", parts[0])
+		}
+	})
 }

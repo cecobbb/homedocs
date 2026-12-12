@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/cecobbb/homedocs/internal/repo"
 	"github.com/cecobbb/homedocs/internal/storage"
@@ -98,8 +99,16 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	storedName := storage.BuildAttachmentFileName(
+		item.Title,
+		header.Filename,
+		detectedMime,
+		time.Now().UTC(),
+		storage.ShortRandomHash(),
+	)
+
 	fullStream := io.MultiReader(bytes.NewReader(sniff[:n]), file)
-	upRes, err := s.storage.Upload(r.Context(), item.Type, header.Filename, detectedMime, fullStream)
+	upRes, err := s.storage.Upload(r.Context(), item.Type, storedName, detectedMime, fullStream)
 	if err != nil {
 		s.logger.Error("upload attachment failed", "item_id", itemID, "err", err)
 		writeError(w, http.StatusBadGateway, "failed to store attachment: "+err.Error())
@@ -108,7 +117,7 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 
 	att, err := s.repo.CreateAttachment(r.Context(), repo.AttachmentInput{
 		ItemID:           item.ID,
-		FileName:         storage.SanitizeFileName(header.Filename),
+		FileName:         storedName,
 		MimeType:         detectedMime,
 		SizeBytes:        upRes.SizeBytes,
 		StorageBackend:   upRes.Backend,

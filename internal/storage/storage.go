@@ -2,11 +2,14 @@ package storage
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/cecobbb/homedocs/internal/models"
@@ -150,4 +153,96 @@ func SanitizeFileName(name string) string {
 		return "file"
 	}
 	return clean
+}
+
+// ShortRandomHash returns a 6-character lowercase hex identifier for collision-safe filenames.
+func ShortRandomHash() string {
+	var b [3]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		return hex.EncodeToString(b[:])
+	}
+	return fmt.Sprintf("%06x", time.Now().UnixNano()&0xffffff)
+}
+
+var mimeToExt = map[string]string{
+	"image/jpeg":      ".jpg",
+	"image/png":       ".png",
+	"image/webp":      ".webp",
+	"image/gif":       ".gif",
+	"image/heic":      ".heic",
+	"image/avif":      ".avif",
+	"application/pdf": ".pdf",
+	"text/plain":      ".txt",
+	"text/csv":        ".csv",
+}
+
+// BuildAttachmentFileName formats uploaded attachment names as
+// `<TitleSlug>_<YYYY-MM-DD>_<6-char-hex-hash><ext>`, keeping Unicode letters (e.g. Cyrillic) intact.
+func BuildAttachmentFileName(title, origName, detectedMime string, now time.Time, shortHash string) string {
+	slug := slugifyTitle(title, 60)
+	dateStr := now.UTC().Format("2006-01-02")
+
+	hash := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F') || (r >= '0' && r <= '9') || (r >= 'g' && r <= 'z') || (r >= 'G' && r <= 'Z') {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, strings.TrimSpace(shortHash))
+	if hash == "" {
+		hash = ShortRandomHash()
+	}
+
+	ext := resolveAttachmentExt(origName, detectedMime)
+	return fmt.Sprintf("%s_%s_%s%s", slug, dateStr, hash, ext)
+}
+
+func slugifyTitle(title string, maxRunes int) string {
+	var b strings.Builder
+	prevDash := false
+	runeCount := 0
+
+	for _, r := range strings.TrimSpace(title) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if runeCount >= maxRunes {
+				break
+			}
+			b.WriteRune(r)
+			prevDash = false
+			runeCount++
+		} else if !prevDash && b.Len() > 0 && runeCount < maxRunes {
+			b.WriteByte('-')
+			prevDash = true
+			runeCount++
+		}
+	}
+
+	slug := strings.Trim(b.String(), "-")
+	if slug == "" {
+		return "attachment"
+	}
+	return slug
+}
+
+func resolveAttachmentExt(origName, detectedMime string) string {
+	ext := strings.ToLower(filepath.Ext(SanitizeFileName(origName)))
+	if isValidASCIIExt(ext) {
+		return ext
+	}
+	if inferred, ok := mimeToExt[strings.ToLower(strings.TrimSpace(detectedMime))]; ok {
+		return inferred
+	}
+	return ""
+}
+
+func isValidASCIIExt(ext string) bool {
+	if len(ext) < 2 || len(ext) > 11 || ext[0] != '.' {
+		return false
+	}
+	for i := 1; i < len(ext); i++ {
+		c := ext[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+			return false
+		}
+	}
+	return true
 }
