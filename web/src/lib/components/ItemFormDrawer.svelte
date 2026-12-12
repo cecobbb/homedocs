@@ -40,18 +40,23 @@
   let detailsOpen = $state(false);
   let optionsOpen = $state(false);
 
-  // Camera & Offline OCR state
+  // Camera, AI Scan & Offline OCR state
   let cameraModalOpen = $state(false);
   let nativeCameraInputEl: HTMLInputElement | undefined = $state();
   let scanFileInputEl: HTMLInputElement | undefined = $state();
-  let ocrLang = $state('eng');
+  let scanEngine = $state<'ai' | 'local'>('local');
+  let scanEngineSaved = false;
+  let ocrLang = $state('eng+bul');
   let scanning = $state(false);
   let scanStatus = $state('');
   let scanProgress = $state(0);
   let scanAbort: AbortController | null = null;
-  let scanSummary = $state<{ filledFields: string[]; confidence: number; rawText: string } | null>(
-    null,
-  );
+  let scanSummary = $state<{
+    filledFields: string[];
+    confidence?: number;
+    engineLabel: string;
+    rawText: string;
+  } | null>(null);
   let scanError = $state('');
 
   if (typeof window !== 'undefined') {
@@ -60,8 +65,33 @@
       if (savedLang && OCR_LANGUAGES.some((l) => l.code === savedLang)) {
         ocrLang = savedLang;
       }
+      const savedEngine = localStorage.getItem('homedocs_scan_engine');
+      if (savedEngine === 'ai' || savedEngine === 'local') {
+        scanEngine = savedEngine;
+        scanEngineSaved = true;
+      }
     } catch {
       // ignore storage failure
+    }
+  }
+
+  $effect(() => {
+    if (!app.aiScanConfigured) {
+      scanEngine = 'local';
+    } else if (!scanEngineSaved) {
+      scanEngine = 'ai';
+    }
+  });
+
+  function setScanEngine(next: 'ai' | 'local') {
+    scanEngine = next;
+    scanEngineSaved = true;
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('homedocs_scan_engine', next);
+      } catch {
+        // ignore storage failure
+      }
     }
   }
 
@@ -188,7 +218,9 @@
     }
   }
 
-  function applyParsedFields(parsed: ParsedScanResult): string[] {
+  function applyParsedFields(
+    parsed: Omit<ParsedScanResult, 'filledFields'> & { categoryName?: string },
+  ): string[] {
     const applied: string[] = [];
     const overwriteEmptyOnly = mode === 'edit';
 
@@ -248,10 +280,29 @@
       currency = parsed.currency;
     }
     if (!categoryId || !categoryTouchedByUser) {
-      const scanSource = [parsed.title, parsed.issuer, parsed.vendor, parsed.brand, parsed.rawText]
-        .filter(Boolean)
-        .join(' ');
-      const suggestedCat = suggestCategoryId(scanSource, app.categories, type);
+      let suggestedCat: string | null = null;
+      if (parsed.categoryName) {
+        const wanted = parsed.categoryName.trim().toLowerCase();
+        const directCat = app.categories.find(
+          (c) => (c.itemType === type || c.itemType === 'both') && c.name.trim().toLowerCase() === wanted,
+        );
+        if (directCat) {
+          suggestedCat = directCat.id;
+        }
+      }
+      if (!suggestedCat) {
+        const scanSource = [
+          parsed.title,
+          parsed.categoryName,
+          parsed.issuer,
+          parsed.vendor,
+          parsed.brand,
+          parsed.rawText,
+        ]
+          .filter(Boolean)
+          .join(' ');
+        suggestedCat = suggestCategoryId(scanSource, app.categories, type);
+      }
       if (suggestedCat) {
         categoryId = suggestedCat;
         applied.push('Category');
@@ -278,43 +329,65 @@
   }
 
   async function processScannedFile(file: File) {
-    // Always attach the original photo first so nothing is lost if OCR fails or is cancelled
+    // Always attach the original file first so nothing is lost if scan fails or is cancelled
     await handleFilesChosen([file]);
 
     cancelScan();
     scanError = '';
     scanSummary = null;
+
+    const useAI = scanEngine === 'ai' && app.aiScanConfigured;
+    const isPDF = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!useAI && isPDF) {
+      scanError = 'Local OCR supports images only. Switch to AI Scan for PDFs.';
+      return;
+    }
+
     scanning = true;
-    scanStatus = 'Preparing image...';
-    scanProgress = 0.05;
+    scanStatus = useAI ? 'Analyzing with Gemini AI...' : 'Preparing image...';
+    scanProgress = useAI ? 0.45 : 0.05;
 
     const controller = new AbortController();
     scanAbort = controller;
 
     try {
-      const { parsed, confidence } = await scanImageFile(
-        file,
-        ocrLang,
-        (info) => {
-          scanStatus = info.status;
-          scanProgress = info.progress;
-        },
-        controller.signal,
-      );
+      if (useAI) {
+        const aiRes = await api.scanDocument(file, controller.signal);
+        if (controller.signal.aborted) return;
 
-      if (controller.signal.aborted) return;
+        const applied = applyParsedFields(aiRes);
+        scanSummary = {
+          filledFields: applied,
+          engineLabel: 'Gemini AI',
+          rawText: aiRes.rawText ?? '',
+        };
+      } else {
+        const { parsed, confidence } = await scanImageFile(
+          file,
+          ocrLang,
+          (info) => {
+            scanStatus = info.status;
+            scanProgress = info.progress;
+          },
+          controller.signal,
+        );
 
-      const applied = applyParsedFields(parsed);
-      scanSummary = {
-        filledFields: applied,
-        confidence,
-        rawText: parsed.rawText,
-      };
+        if (controller.signal.aborted) return;
+
+        const applied = applyParsedFields(parsed);
+        scanSummary = {
+          filledFields: applied,
+          confidence,
+          engineLabel: 'Local OCR',
+          rawText: parsed.rawText,
+        };
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
       }
-      scanError = err instanceof Error ? err.message : 'Could not scan image text.';
+      scanError =
+        err instanceof ApiError || err instanceof Error ? err.message : 'Could not scan file.';
     } finally {
       if (scanAbort === controller) {
         scanAbort = null;
@@ -661,7 +734,7 @@
         </div>
       {/if}
 
-      <!-- Quick Camera & Offline OCR Scan Bar -->
+      <!-- Quick Camera, AI Scan & Offline OCR Bar -->
       <div class="rounded-xl border border-blue-200/80 bg-blue-50/50 p-3 dark:border-blue-900/60 dark:bg-blue-950/25">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2">
@@ -680,25 +753,67 @@
               onclick={() => scanFileInputEl?.click()}
               class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <ScanText class="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Scan Image</span>
+              {#if scanEngine === 'ai' && app.aiScanConfigured}
+                <Sparkles class="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Scan File</span>
+              {:else}
+                <ScanText class="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Scan Image</span>
+              {/if}
             </button>
           </div>
 
-          <div class="flex items-center gap-1.5">
-            <label for="ocr-lang-select" class="sr-only">OCR language</label>
-            <select
-              id="ocr-lang-select"
-              aria-label="OCR language"
-              disabled={scanning}
-              value={ocrLang}
-              onchange={(e) => setOcrLang((e.currentTarget as HTMLSelectElement).value)}
-              class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              {#each OCR_LANGUAGES as lang (lang.code)}
-                <option value={lang.code}>{lang.label}</option>
-              {/each}
-            </select>
+          <div class="flex flex-wrap items-center gap-1.5">
+            {#if app.aiScanConfigured}
+              <div
+                role="group"
+                aria-label="Scan engine"
+                class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+              >
+                <button
+                  type="button"
+                  disabled={scanning}
+                  aria-pressed={scanEngine === 'ai'}
+                  onclick={() => setScanEngine('ai')}
+                  class="inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition-colors disabled:opacity-50 {scanEngine ===
+                  'ai'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'}"
+                >
+                  <Sparkles class="h-3 w-3" />
+                  <span>AI Scan</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={scanning}
+                  aria-pressed={scanEngine === 'local'}
+                  onclick={() => setScanEngine('local')}
+                  class="inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition-colors disabled:opacity-50 {scanEngine ===
+                  'local'
+                    ? 'bg-slate-800 text-white dark:bg-slate-700'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'}"
+                >
+                  <ScanText class="h-3 w-3" />
+                  <span>Local OCR</span>
+                </button>
+              </div>
+            {/if}
+
+            {#if scanEngine === 'local'}
+              <label for="ocr-lang-select" class="sr-only">OCR language</label>
+              <select
+                id="ocr-lang-select"
+                aria-label="OCR language"
+                disabled={scanning}
+                value={ocrLang}
+                onchange={(e) => setOcrLang((e.currentTarget as HTMLSelectElement).value)}
+                class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                {#each OCR_LANGUAGES as lang (lang.code)}
+                  <option value={lang.code}>{lang.label}</option>
+                {/each}
+              </select>
+            {/if}
           </div>
         </div>
 
@@ -720,7 +835,7 @@
         <input
           bind:this={scanFileInputEl}
           type="file"
-          accept="image/*"
+          accept={scanEngine === 'ai' && app.aiScanConfigured ? 'image/*,application/pdf' : 'image/*'}
           class="sr-only"
           tabindex="-1"
           aria-hidden="true"
@@ -778,14 +893,25 @@
                 <Sparkles class="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <div>
                   {#if scanSummary.filledFields.length > 0}
-                    <span class="font-medium">Auto-filled:</span>
+                    <span class="font-medium">
+                      {scanSummary.confidence === undefined
+                        ? `Auto-filled with ${scanSummary.engineLabel}:`
+                        : 'Auto-filled:'}
+                    </span>
                     <span> {scanSummary.filledFields.join(', ')}</span>
                     <span class="text-slate-500 dark:text-slate-400">
-                      ({scanSummary.confidence}% confidence — please review)
+                      {#if scanSummary.confidence !== undefined}
+                        ({scanSummary.confidence}% confidence — please review)
+                      {:else}
+                        (please review)
+                      {/if}
                     </span>
                   {:else}
                     <span>
-                      Photo attached, but no structured fields were detected ({scanSummary.confidence}% confidence).
+                      File attached, but {scanSummary.engineLabel} did not detect structured fields{scanSummary.confidence !==
+                      undefined
+                        ? ` (${scanSummary.confidence}% confidence)`
+                        : ''}.
                     </span>
                   {/if}
                 </div>
@@ -802,7 +928,7 @@
             {#if scanSummary.rawText.trim()}
               <details class="mt-1.5">
                 <summary class="cursor-pointer text-[11px] font-medium text-blue-700 hover:underline dark:text-blue-300">
-                  View extracted OCR text
+                  View extracted text
                 </summary>
                 <pre class="mt-1.5 max-h-28 overflow-auto rounded-lg border border-slate-200 bg-white p-2 font-mono-code text-[11px] whitespace-pre-wrap text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">{scanSummary.rawText.trim()}</pre>
               </details>
@@ -810,7 +936,11 @@
           </div>
         {:else}
           <p class="mt-1.5 text-[11px] text-slate-600 dark:text-slate-400">
-            Snap or pick a photo to attach it and auto-fill dates &amp; fields locally in your browser.
+            {#if scanEngine === 'ai' && app.aiScanConfigured}
+              Snap or pick a photo/PDF to attach it and auto-fill fields with Gemini Vision AI.
+            {:else}
+              Snap or pick a photo to attach it and auto-fill dates &amp; fields locally in your browser.
+            {/if}
           </p>
         {/if}
       </div>

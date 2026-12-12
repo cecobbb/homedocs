@@ -8,6 +8,7 @@
     Moon,
     Plus,
     RefreshCw,
+    Sparkles,
     Sun,
     Tag as TagIcon,
     Trash2,
@@ -371,6 +372,46 @@
         <li>Under <strong>OAuth consent screen</strong>, choose External and add the non-sensitive scope <code class="font-mono-code">https://www.googleapis.com/auth/drive.file</code>. Publish the app to <strong>Production</strong> (no verification audit needed for personal <code class="font-mono-code">drive.file</code> use, and avoids 7-day token expiry).</li>
         <li>Create an <strong>OAuth 2.0 Web Application Client ID</strong> with authorized redirect URI <code class="font-mono-code">&lt;HOMEDOCS_BASE_URL&gt;/api/v1/gdrive/callback</code>.</li>
         <li>Set <code class="font-mono-code">HOMEDOCS_GDRIVE_CLIENT_ID</code> and <code class="font-mono-code">HOMEDOCS_GDRIVE_CLIENT_SECRET</code> in your environment and restart HomeDocs.</li>
+      </ol>
+    </details>
+  </section>
+
+  <!-- AI Document Scanner (Gemini Vision) -->
+  <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+    <div class="flex items-start gap-3">
+      <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
+        <Sparkles class="h-5 w-5 {app.aiScanConfigured ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'}" />
+      </span>
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-slate-900 dark:text-white">AI Document Scanner (Gemini Vision)</h2>
+          <span
+            class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium {app.aiScanConfigured
+              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'}"
+          >
+            {app.aiScanConfigured ? `Active · ${app.aiScanModel || 'gemini-3.8-flash'}` : 'Not configured · Using Local OCR'}
+          </span>
+        </div>
+        <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          {#if app.aiScanConfigured}
+            Gemini Vision AI is enabled for photos and PDFs. You can still switch to private Local OCR per scan.
+          {:else}
+            Set <code class="font-mono-code">HOMEDOCS_GEMINI_API_KEY</code> on the server to enable high-accuracy AI scanning for photos and PDFs (BG/EN receipts, IDs, warranties).
+          {/if}
+        </p>
+      </div>
+    </div>
+
+    <details class="mt-4 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-950/50">
+      <summary class="cursor-pointer font-medium text-slate-700 dark:text-slate-300">
+        How to get &amp; enable your Gemini API key (Google AI Pro credits)
+      </summary>
+      <ol class="mt-2.5 list-decimal space-y-1.5 pl-4 leading-relaxed text-slate-600 dark:text-slate-400">
+        <li>Sign in to <strong>Google AI Studio</strong> (<code class="font-mono-code">aistudio.google.com</code>) with your Google AI Pro account.</li>
+        <li>Click <strong>Claim monthly credits</strong> (if shown) and link a Prepay Cloud Billing account so your $10/month credits cover usage with Paid Tier data privacy.</li>
+        <li>Open <strong>API keys</strong> → <strong>Create API key</strong> and copy the key (<code class="font-mono-code">AIza...</code>).</li>
+        <li>Run <code class="font-mono-code">fly secrets set HOMEDOCS_GEMINI_API_KEY="AIza..."</code> (or export it locally) and restart HomeDocs.</li>
       </ol>
     </details>
   </section>

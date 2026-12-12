@@ -24,6 +24,8 @@ class AppState {
   themePref = $state<ThemePref>('system');
   systemDark = $state(false);
   dataRevision = $state(0);
+  aiScanConfigured = $state(false);
+  aiScanModel = $state('');
 
   private toastSeq = 0;
   private toastTimers = new Map<
@@ -176,14 +178,17 @@ class AppState {
   }
 
   async loadReferenceData() {
-    const [settingsRes, catsRes, tagsRes] = await Promise.all([
+    const [settingsRes, catsRes, tagsRes, scanRes] = await Promise.all([
       api.getSettings(),
       api.listCategories(),
       api.listTags(),
+      api.scanStatus().catch(() => ({ aiConfigured: false, model: '' })),
     ]);
     this.settings = settingsRes;
     this.categories = catsRes.categories;
     this.tags = tagsRes.tags;
+    this.aiScanConfigured = Boolean(scanRes.aiConfigured);
+    this.aiScanModel = scanRes.model ?? '';
   }
 }
 

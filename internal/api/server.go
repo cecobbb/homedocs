@@ -76,6 +76,9 @@ func NewServer(
 	mux.HandleFunc("GET /api/v1/attachments/{id}/content", s.withAuth(s.handleDownloadAttachment))
 	mux.HandleFunc("DELETE /api/v1/attachments/{id}", s.withAuth(s.withCSRF(s.handleDeleteAttachment)))
 
+	mux.HandleFunc("GET /api/v1/scan/status", s.withAuth(s.handleScanStatus))
+	mux.HandleFunc("POST /api/v1/scan", s.withAuth(s.withCSRF(s.handleAIScan)))
+
 	mux.HandleFunc("GET /api/v1/categories", s.withAuth(s.handleListCategories))
 	mux.HandleFunc("POST /api/v1/categories", s.withAuth(s.withCSRF(s.handleCreateCategory)))
 	mux.HandleFunc("PUT /api/v1/categories/{id}", s.withAuth(s.withCSRF(s.handleUpdateCategory)))

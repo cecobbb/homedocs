@@ -133,3 +133,29 @@ export interface DashboardResponse {
   expiringSoon: Item[];
   upcoming: Item[];
 }
+
+export interface ScanStatus {
+  aiConfigured: boolean;
+  model?: string;
+}
+
+export interface AIScanResponse {
+  suggestedType?: ItemType;
+  title?: string;
+  categoryName?: string;
+  expiresAt?: string;
+  issuedAt?: string;
+  issuer?: string;
+  docNumber?: string;
+  renewalUrl?: string;
+  purchasedAt?: string;
+  warrantyMonths?: number;
+  brand?: string;
+  serialNumber?: string;
+  vendor?: string;
+  price?: string;
+  currency?: string;
+  rawText: string;
+  engine: 'gemini';
+  model?: string;
+}

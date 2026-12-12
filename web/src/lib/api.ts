@@ -1,4 +1,5 @@
 import type {
+  AIScanResponse,
   AppSettings,
   Attachment,
   AuthStatus,
@@ -7,6 +8,7 @@ import type {
   GDriveStatus,
   Item,
   ItemPayload,
+  ScanStatus,
   Tag,
 } from './types';
 
@@ -152,4 +154,15 @@ export const api = {
   gdriveAuthUrl: () => request<{ url: string }>('/api/v1/gdrive/auth-url'),
   gdriveDisconnect: () => request<{ ok: boolean }>('/api/v1/gdrive/disconnect', { method: 'POST' }),
   gdriveMigrateLocal: () => request<{ migrated: number }>('/api/v1/gdrive/migrate-local', { method: 'POST' }),
+
+  scanStatus: () => request<ScanStatus>('/api/v1/scan/status'),
+  scanDocument: (file: File, signal?: AbortSignal) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request<AIScanResponse>('/api/v1/scan', {
+      method: 'POST',
+      body: fd,
+      signal,
+    });
+  },
 };

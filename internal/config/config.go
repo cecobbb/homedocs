@@ -21,6 +21,9 @@ type Config struct {
 	GDriveClientID     string
 	GDriveClientSecret string
 	CookieSecure       bool
+	GeminiAPIKey       string
+	GeminiModel        string
+	GeminiBaseURL      string
 }
 
 // Load reads configuration from environment variables, creating the data directory
@@ -57,6 +60,10 @@ func Load() (*Config, error) {
 		cookieSecure = v
 	}
 
+	geminiAPIKey := envOrDefault("HOMEDOCS_GEMINI_API_KEY", strings.TrimSpace(os.Getenv("GEMINI_API_KEY")))
+	geminiModel := envOrDefault("HOMEDOCS_GEMINI_MODEL", "gemini-3.8-flash")
+	geminiBaseURL := strings.TrimRight(envOrDefault("HOMEDOCS_GEMINI_BASE_URL", "https://generativelanguage.googleapis.com"), "/")
+
 	return &Config{
 		Addr:               addr,
 		DataDir:            dataDir,
@@ -66,6 +73,9 @@ func Load() (*Config, error) {
 		GDriveClientID:     strings.TrimSpace(os.Getenv("HOMEDOCS_GDRIVE_CLIENT_ID")),
 		GDriveClientSecret: strings.TrimSpace(os.Getenv("HOMEDOCS_GDRIVE_CLIENT_SECRET")),
 		CookieSecure:       cookieSecure,
+		GeminiAPIKey:       geminiAPIKey,
+		GeminiModel:        geminiModel,
+		GeminiBaseURL:      geminiBaseURL,
 	}, nil
 }
 

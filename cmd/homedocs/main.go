@@ -89,6 +89,7 @@ func main() {
 			"addr", cfg.Addr,
 			"data_dir", cfg.DataDir,
 			"gdrive_configured", gdriveMgr.IsConfigured(),
+			"gemini_ai_configured", cfg.GeminiAPIKey != "",
 		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
